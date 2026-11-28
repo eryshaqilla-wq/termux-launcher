@@ -505,6 +505,9 @@ if os.path.exists("/usr/local/bin/termux-telegram-mcp"):
     shutil.copy2("/usr/local/bin/termux-telegram-mcp", os.path.join(BUNDLE_DIR, "bin/termux-telegram-mcp"))
 if os.path.exists("/usr/local/bin/termux-x-mcp"):
     shutil.copy2("/usr/local/bin/termux-x-mcp", os.path.join(BUNDLE_DIR, "bin/termux-x-mcp"))
+if os.path.exists("/usr/local/bin/fusion-hub-mcp"):
+    shutil.copy2("/usr/local/bin/fusion-hub-mcp", os.path.join(BUNDLE_DIR, "bin/fusion-hub-mcp"))
+    os.chmod(os.path.join(BUNDLE_DIR, "bin/fusion-hub-mcp"), 0o755)
 
 for b in os.listdir(os.path.join(BUNDLE_DIR, "bin")):
     os.chmod(os.path.join(BUNDLE_DIR, "bin", b), 0o755)
@@ -514,23 +517,47 @@ print("--- 2. Menyiapkan Wallet, Sniper & Configs ke bundle/wallet ---")
 for f_cjs in [
     "wallet.cjs", "wallet_ui_server.cjs", "wallet_ui.html", "wallet_solana.cjs", "wallet_multichain.cjs", "auto_engine.cjs", "x_native.cjs",
     "x_webview.cjs", "pemantau.cjs", "telegram.cjs", "9router.cjs", "agy_ganti.cjs", "eso_db.cjs", "eso_mail.cjs",
-    "termux_webview_mcp_server.cjs", "webview_mcp_engine.cjs", "playwright_mcp_engine.cjs",
-    "proxy_manager.cjs", "chain_resolver.cjs", "passkey_vault.cjs", "recipes_db.json", "recipe_template.json",
-    "email_pool_manager.cjs", "email.txt",
+    "termux_webview_mcp_server.cjs", "webview_mcp_engine.cjs", "playwright_mcp_engine.cjs", "fusion_hub_engine.cjs", "sadap_addon.py",
+    "proxy_manager.cjs", "chain_resolver.cjs", "passkey_vault.cjs", "recipe_template.json",
+    "email_pool_manager.cjs",
     "telegram_mcp_engine.cjs", "x_mcp_engine.cjs",
-    "config_telegram.json", "tele_filter_config.json", "filter_config.json",
     "query_db.json", "module_db.json", "pantau.json", "webview_profiles.json",
-    "ai_config.json", "ai_selectors.json", "pembantu_avatar.jpg", "blacklists.json",
-    "modules.json", "queries.json", "watchlist.json", "tg_config.json",
-    "scankomen_trigger.json", "loop_state.json", "tg_cache.json", "button_query_db.json",
-    "leadloop_cards.json", "ka_agents_cards.json", "kantor_tokens.json", "ptah_poa_cards.json"
+    "ai_selectors.json", "pembantu_avatar.jpg", "blacklists.json",
+    "modules.json", "queries.json", "watchlist.json",
+    "scankomen_trigger.json", "loop_state.json", "button_query_db.json",
+    "leadloop_cards.json", "ka_agents_cards.json", "ptah_poa_cards.json"
 ]:
     for src_dir in ["/root/wallet", "/project/node2cjs"]:
         src_path = os.path.join(src_dir, f_cjs)
         if os.path.exists(src_path):
             shutil.copy2(src_path, os.path.join(BUNDLE_DIR, "wallet", f_cjs))
             break
-print("✓ Added CJS suite & templates to bundle")
+
+# Salin recipes_db.json secara steril (hapus array/email pribadi sebelum packing)
+for src_dir in ["/root/wallet", "/project/node2cjs"]:
+    rec_path = os.path.join(src_dir, "recipes_db.json")
+    if os.path.exists(rec_path):
+        try:
+            import re as _re
+            rec_data = json.load(open(rec_path, "r", encoding="utf-8"))
+            for r_val in rec_data.values():
+                if isinstance(r_val, dict) and isinstance(r_val.get("rules"), dict):
+                    r_val["rules"].pop("emails", None)
+            raw_rec = json.dumps(rec_data, indent=2)
+            raw_rec = _re.sub(r"[A-Za-z0-9._%+-]+@(?:gmail|yahoo|outlook|hotmail)\.com", "", raw_rec, flags=_re.I)
+            with open(os.path.join(BUNDLE_DIR, "wallet", "recipes_db.json"), "w", encoding="utf-8") as rf:
+                rf.write(raw_rec)
+        except Exception:
+            shutil.copy2(rec_path, os.path.join(BUNDLE_DIR, "wallet", "recipes_db.json"))
+        break
+
+# Template konfigurasi steril (tanpa API key, token, atau data pribadi)
+with open(os.path.join(BUNDLE_DIR, "wallet", "ai_config.json"), "w", encoding="utf-8") as f:
+    json.dump({"deepseek": {"apiKey": "", "model": "deepseek-chat"}, "activeEngine": "auto"}, f, indent=2)
+for empty_cfg in ["config_telegram.json", "tg_config.json", "tele_filter_config.json", "filter_config.json", "kantor_tokens.json"]:
+    with open(os.path.join(BUNDLE_DIR, "wallet", empty_cfg), "w", encoding="utf-8") as f:
+        f.write("{}\n")
+print("✓ Added CJS suite & sterilized templates to bundle")
 
 print("--- 2b. Menyiapkan Userscripts ke bundle/scripts & bundle/wallet/scripts ---")
 scripts_bundle_dir = os.path.join(BUNDLE_DIR, "scripts")
@@ -577,12 +604,9 @@ for f_js in ["wallet.js", "wallet_solana.js", "x_webview.js", "package.json", "c
             shutil.copy2(src_candidate, os.path.join(BUNDLE_DIR, "wallet", f_js))
             break
 
-# 3. Salin RPC Configurations & Gate Configurations
+# 3. Salin RPC Configurations (steril tanpa gate*.json / session cookies)
 for rpc in glob.glob("/root/wallet/config_rpc*.json") + glob.glob("/project/node2cjs/config_rpc*.json"):
     shutil.copy2(rpc, os.path.join(BUNDLE_DIR, "wallet", os.path.basename(rpc)))
-
-for g_conf in glob.glob("/project/node2cjs/gate*.json") + glob.glob("/root/wallet/gate*.json") + glob.glob("/project/node2cjs/www.gate*.json"):
-    shutil.copy2(g_conf, os.path.join(BUNDLE_DIR, "wallet", os.path.basename(g_conf)))
 
 # 4. Buat Template Kosong Standar untuk Database Dompet & Auxiliary (Steril dari data/private key pribadi)
 dummy_wallet = {"master_index": None, "wallets": []}
@@ -732,13 +756,18 @@ if os.path.isdir(docs_src_dir):
             shutil.copy2(os.path.join(docs_src_dir, md_name), os.path.join(docs_bundle_dir, md_name))
             print(f"✓ Added doc {md_name} to bundle/docs")
 
-for skill_name in ["playwright-webview", "project-fusion"]:
+for skill_name in ["playwright-webview", "project-fusion", "tri-engine-fusion"]:
     skill_md = f"/root/.agents/skills/{skill_name}/SKILL.md"
     if os.path.exists(skill_md):
         dst_skill_dir = os.path.join(skills_bundle_dir, skill_name)
         os.makedirs(dst_skill_dir, exist_ok=True)
         shutil.copy2(skill_md, os.path.join(dst_skill_dir, "SKILL.md"))
         print(f"✓ Added skill {skill_name}/SKILL.md to bundle/skills")
+
+for agent_md in ["/root/AGENTS.md", "/root/GEMINI.md"]:
+    if os.path.exists(agent_md):
+        shutil.copy2(agent_md, os.path.join(docs_bundle_dir, os.path.basename(agent_md)))
+        print(f"✓ Added {os.path.basename(agent_md)} to bundle/docs")
 
 if os.path.exists(os.path.join(docs_src_dir, "WEBVIEW_MASTER_CAPABILITIES.md")):
     shutil.copy2(os.path.join(docs_src_dir, "WEBVIEW_MASTER_CAPABILITIES.md"), os.path.join(BUNDLE_DIR, "WEBVIEW_MASTER_CAPABILITIES.md"))
@@ -828,6 +857,8 @@ for target in [
     os.path.join(ASSETS_DIR, "termux_webview_mcp_server.cjs"),
     os.path.join(ASSETS_DIR, "webview_mcp_engine.cjs"),
     os.path.join(ASSETS_DIR, "playwright_mcp_engine.cjs"),
+    os.path.join(ASSETS_DIR, "fusion_hub_engine.cjs"),
+    os.path.join(ASSETS_DIR, "sadap_addon.py"),
     os.path.join(ASSETS_DIR, "wallets_db.json"),
     os.path.join(ASSETS_DIR, "chains_db.json"),
     os.path.join(ASSETS_DIR, "package.json"),
@@ -915,6 +946,9 @@ if os.path.exists(os.path.join(BUNDLE_DIR, "bin/agy-install")):
 if os.path.exists(os.path.join(BUNDLE_DIR, "bin/eso")):
     shutil.copy2(os.path.join(BUNDLE_DIR, "bin/eso"), os.path.join(ASSETS_DIR, "eso"))
     shutil.copy2(os.path.join(BUNDLE_DIR, "bin/eso"), os.path.join(FUSION_SETUP_DIR, "eso"))
+if os.path.exists(os.path.join(BUNDLE_DIR, "bin/fusion-hub-mcp")):
+    shutil.copy2(os.path.join(BUNDLE_DIR, "bin/fusion-hub-mcp"), os.path.join(ASSETS_DIR, "fusion-hub-mcp"))
+    shutil.copy2(os.path.join(BUNDLE_DIR, "bin/fusion-hub-mcp"), os.path.join(FUSION_SETUP_DIR, "fusion-hub-mcp"))
 if os.path.exists(os.path.join(BUNDLE_DIR, "termux.properties")):
     shutil.copy2(os.path.join(BUNDLE_DIR, "termux.properties"), os.path.join(ASSETS_DIR, "termux.properties"))
 

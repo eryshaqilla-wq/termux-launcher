@@ -1,64 +1,137 @@
-# ==============================================================================
-# ⚡ ESO:LAUNCHER - ZSH ENGINE CONFIGURATION
-# ==============================================================================
-
-# Enable Powerlevel10k instant prompt if available
+# Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
+# Initialization code that may require console input (password prompts, [y/n]
+# confirmations, etc.) must go above this block; everything else may go below.
 if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
 fi
 
-# Path to Oh My Zsh if installed
+# If you come from bash you might have to change your $PATH.
+# export PATH=$HOME/bin:$HOME/.local/bin:/usr/local/bin:$PATH
+
+# Path to your Oh My Zsh installation.
 export ZSH="$HOME/.oh-my-zsh"
 
-# Set and load Powerlevel10k Theme (Standalone or Oh-My-Zsh)
-if [ -f "$HOME/.oh-my-zsh/custom/themes/powerlevel10k/powerlevel10k.zsh-theme" ]; then
-    source "$HOME/.oh-my-zsh/custom/themes/powerlevel10k/powerlevel10k.zsh-theme"
-elif [ -f "$HOME/.zsh/themes/powerlevel10k/powerlevel10k.zsh-theme" ]; then
-    source "$HOME/.zsh/themes/powerlevel10k/powerlevel10k.zsh-theme"
-fi
+# Set name of the theme to load --- if set to "random", it will
+# load a random theme each time Oh My Zsh is loaded, in which case,
+# to know which specific one was loaded, run: echo $RANDOM_THEME
+# See https://github.com/ohmyzsh/ohmyzsh/wiki/Themes
+ZSH_THEME="powerlevel10k/powerlevel10k"
 
-# Oh My Zsh Loader (if present)
-if [ -f "$ZSH/oh-my-zsh.sh" ]; then
-    plugins=(git zsh-autosuggestions zsh-syntax-highlighting)
-    source "$ZSH/oh-my-zsh.sh"
-fi
+# Set list of themes to pick from when loading at random
+# Setting this variable when ZSH_THEME=random will cause zsh to load
+# a theme from this variable instead of looking in $ZSH/themes/
+# If set to an empty array, this variable will have no effect.
+# ZSH_THEME_RANDOM_CANDIDATES=( "robbyrussell" "agnoster" )
 
-# Load Powerlevel10k Configuration
+# Uncomment the following line to use case-sensitive completion.
+# CASE_SENSITIVE="true"
+
+# Uncomment the following line to use hyphen-insensitive completion.
+# Case-sensitive completion must be off. _ and - will be interchangeable.
+# HYPHEN_INSENSITIVE="true"
+
+# Uncomment one of the following lines to change the auto-update behavior
+# zstyle ':omz:update' mode disabled  # disable automatic updates
+# zstyle ':omz:update' mode auto      # update automatically without asking
+# zstyle ':omz:update' mode reminder  # just remind me to update when it's time
+
+# Uncomment the following line to change how often to auto-update (in days).
+# zstyle ':omz:update' frequency 13
+
+# Uncomment the following line if pasting URLs and other text is messed up.
+# DISABLE_MAGIC_FUNCTIONS="true"
+
+# Uncomment the following line to disable colors in ls.
+# DISABLE_LS_COLORS="true"
+
+# Uncomment the following line to disable auto-setting terminal title.
+# DISABLE_AUTO_TITLE="true"
+
+# Uncomment the following line to enable command auto-correction.
+# ENABLE_CORRECTION="true"
+
+# Uncomment the following line to display red dots whilst waiting for completion.
+# You can also set it to another string to have that shown instead of the default red dots.
+# e.g. COMPLETION_WAITING_DOTS="%F{yellow}waiting...%f"
+# Caution: this setting can cause issues with multiline prompts in zsh < 5.7.1 (see #5765)
+# COMPLETION_WAITING_DOTS="true"
+
+# Uncomment the following line if you want to disable marking untracked files
+# under VCS as dirty. This makes repository status check for large repositories
+# much, much faster.
+# DISABLE_UNTRACKED_FILES_DIRTY="true"
+
+# Uncomment the following line if you want to change the command execution time
+# stamp shown in the history command output.
+# You can set one of the optional three formats:
+# "mm/dd/yyyy"|"dd.mm.yyyy"|"yyyy-mm-dd"
+# or set a custom format using the strftime function format specifications,
+# see 'man strftime' for details.
+# HIST_STAMPS="mm/dd/yyyy"
+
+# Would you like to use another custom folder than $ZSH/custom?
+# ZSH_CUSTOM=/path/to/new-custom-folder
+
+# Which plugins would you like to load?
+# Standard plugins can be found in $ZSH/plugins/
+# Custom plugins may be added to $ZSH_CUSTOM/plugins/
+# Example format: plugins=(rails git textmate ruby lighthouse)
+# Add wisely, as too many plugins slow down shell startup.
+plugins=(git)
+
+source $ZSH/oh-my-zsh.sh
+
+# User configuration
+
+# export MANPATH="/usr/local/man:$MANPATH"
+
+# You may need to manually set your language environment
+# export LANG=en_US.UTF-8
+
+# Preferred editor for local and remote sessions
+# if [[ -n $SSH_CONNECTION ]]; then
+#   export EDITOR='vim'
+# else
+#   export EDITOR='nvim'
+# fi
+
+# Compilation flags
+# export ARCHFLAGS="-arch $(uname -m)"
+
+# Set personal aliases, overriding those provided by Oh My Zsh libs,
+# plugins, and themes. Aliases can be placed here, though Oh My Zsh
+# users are encouraged to define aliases within a top-level file in
+# the $ZSH_CUSTOM folder, with .zsh extension. Examples:
+# - $ZSH_CUSTOM/aliases.zsh
+# - $ZSH_CUSTOM/macos.zsh
+# For a full list of active aliases, run `alias`.
+#
+# Example aliases
+# alias zshconfig="mate ~/.zshrc"
+# alias ohmyzsh="mate ~/.oh-my-zsh"
+
+# To customize prompt, run `p10k configure` or edit ~/.p10k.zsh.
 [[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
+plugins=(git zsh-autosuggestions zsh-syntax-highlighting)
+source ~/.oh-my-zsh/custom/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
+source ~/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+cd /root
+alias c=clear
+alias python=python3
+alias p=python3
 
-# --- CUSTOM IDENTITAS HACKER ESO ---
+# --- CUSTOM IDENTITAS HACKER ---
 typeset -g POWERLEVEL9K_CONTEXT_ROOT_TEMPLATE='%F{244}%n@%f%F{magenta}eso%f'
 typeset -g POWERLEVEL9K_CONTEXT_TEMPLATE='%F{244}%n@%f%F{magenta}eso%f'
 typeset -g POWERLEVEL9K_CONTEXT_SHOW_ON_DEFAULT=true
 typeset -g POWERLEVEL9K_CONTEXT_ROOT_SHOW_ON_DEFAULT=true
 
-# ------------------------------------------------------------------------------
-# HISTORY CONFIGURATION (Lengkap & Tahan Banting)
-# ------------------------------------------------------------------------------
-HISTFILE="$HOME/.zsh_history"
-HISTSIZE=10000
-SAVEHIST=10000
-setopt APPEND_HISTORY
-setopt INC_APPEND_HISTORY
-setopt SHARE_HISTORY
-setopt HIST_IGNORE_DUPS
-setopt HIST_IGNORE_ALL_DUPS
-setopt HIST_REDUCE_BLANKS
-setopt HIST_FIND_NO_DUPS
-setopt HIST_SAVE_NO_DUPS
+# ==========================================
+# HARTA KARUN NETHUNTER (RESTORED)
+# ==========================================
 
-# ------------------------------------------------------------------------------
-# KEYBINDINGS & HISTORY PREFIX SEARCH (Panah Atas / Bawah ala Hacker)
-# ------------------------------------------------------------------------------
-bindkey -e
-autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
-zle -N up-line-or-beginning-search
-zle -N down-line-or-beginning-search
-bindkey '^[[A' up-line-or-beginning-search
-bindkey '^[[B' down-line-or-beginning-search
-bindkey '^[OA' up-line-or-beginning-search
-bindkey '^[OB' down-line-or-beginning-search
-
+# 1. FIX KEYBOARD BUGS (Biar tombol panah, delete, home, end jalan)
+bindkey -e                                       
 bindkey ' ' magic-space                           
 bindkey '^U' backward-kill-line                   
 bindkey '^[[3;5~' kill-word                       
@@ -70,12 +143,35 @@ bindkey '^[[6~' end-of-buffer-or-history
 bindkey '^[[H' beginning-of-line                  
 bindkey '^[[F' end-of-line                        
 bindkey '^[[Z' undo                               
-bindkey '^[[C' forward-char
-bindkey '^[OC' forward-char
 
-# ------------------------------------------------------------------------------
-# WARNA UNTUK LESS & MAN PAGES
-# ------------------------------------------------------------------------------
+# 2. ALIAS NAVIGASI & AUTO-COLOR 
+alias ls='ls --color=auto'
+alias grep='grep --color=auto'
+alias fgrep='fgrep --color=auto'
+alias egrep='egrep --color=auto'
+alias diff='diff --color=auto'
+alias ip='ip --color=auto'
+alias ll='ls -l'
+alias la='ls -A'
+alias l='ls -CF'
+alias wallet="node /wallet/wallet.cjs"
+alias wallet-ui="node /wallet/wallet.cjs ui"
+alias webview="agent-web"
+alias x="node /wallet/x_webview.cjs"
+alias xpixel="node /wallet/x_pixel.js"
+alias telegram="node /wallet/telegram.cjs"
+alias eso-tg="node /wallet/telegram.cjs"
+alias pemantau="node /wallet/telegram.cjs"
+alias pmt="node /wallet/telegram.cjs"
+alias xradar="node /wallet/x_webview.cjs"
+alias 9router="node /wallet/9router.cjs"
+alias router="node /wallet/9router.cjs"
+alias ai="node /wallet/auto_engine.cjs"
+alias auto-engine="node /wallet/auto_engine.cjs"
+alias wallet-js="node /wallet/wallet.js"
+alias x-js="node /wallet/x_webview.js"
+alias pemantau-py="python3 /wallet/pemantautelegram.py"
+# 3. WARNA UNTUK LESS & MAN PAGES (Biar baca log gak pusing)
 export LESS_TERMCAP_mb=$'\E[1;31m'
 export LESS_TERMCAP_md=$'\E[1;36m'
 export LESS_TERMCAP_me=$'\E[0m'
@@ -85,40 +181,85 @@ export LESS_TERMCAP_us=$'\E[1;32m'
 export LESS_TERMCAP_ue=$'\E[0m'
 export MANROFFOPT="-c"
 
-# ------------------------------------------------------------------------------
-# SMART AUTOCOMPLETION
-# ------------------------------------------------------------------------------
-autoload -Uz compinit
-compinit -d "$HOME/.zcompdump"
+# 4. COMMAND NOT FOUND HANDLER
+if [ -f /etc/zsh_command_not_found ]; then
+    . /etc/zsh_command_not_found
+fi
+
+# 5. INTEGRASI TOOLS KUSTOM (OpenClaw & Bun)
+source "/root/.openclaw/completions/openclaw.zsh"
+[ -s "/root/.bun/_bun" ] && source "/root/.bun/_bun"
+export BUN_INSTALL="$HOME/.bun"
+export PATH="$BUN_INSTALL/bin:$PATH"
+alias rot="bun run ~/brainrot-mcp/agent.ts"
+
+export PATH="$PATH:/root/.foundry/bin"
+export CLOAKBROWSER_VERSION="146.0.7680.177.4"
+export CLOAKBROWSER_AUTO_UPDATE="false"
+alias tmux="tmux -u"
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
+
+# NetHunter KeX Server Control (Robust Version)
+kex-start() {
+    if pgrep -f "vncserver.*:1" >/dev/null 2>&1 || [ -e /tmp/.X1-lock ]; then
+        echo "⚠️ Server NetHunter KeX (:1) sudah aktif!"
+    else
+        echo "🚀 Menjalankan Server NetHunter KeX..."
+        sudo -u root env HOME=/root USER=root LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libgcc_s.so.1 nohup vncserver :1 -localhost yes -name "NetHunter KeX" -geometry 2400x1080 >/dev/null 2>&1 </dev/null
+        sleep 2
+        echo "✅ Server :1 sudah aktif!"
+    fi
+}
+
+kex-stop() {
+    if pgrep -f "vncserver.*:1" >/dev/null 2>&1 || [ -e /tmp/.X1-lock ]; then
+        echo "🛑 Mematikan Server NetHunter KeX (:1)..."
+        # Jalankan kill standar, lalu paksa matikan proses dan bersihkan lock file
+        sudo -u root env HOME=/root USER=root vncserver -kill :1 >/dev/null 2>&1
+        sudo pkill -f "vncserver.*:1" >/dev/null 2>&1
+        sudo pkill -f "Xvnc.*:1" >/dev/null 2>&1
+        sudo rm -rf /tmp/.X1-lock /tmp/.X11-unix/X1 >/dev/null 2>&1
+        echo "✅ Server :1 sudah nonaktif."
+    else
+        echo "ℹ️ Server NetHunter KeX (:1) memang sudah nonaktif."
+    fi
+}
+
+
+# Auto-connect ADB TCP 5555 secara murni di background tanpa notifikasi teks
+if ! adb devices 2>/dev/null | grep -q "127.0.0.1:5555.*device"; then
+    adb connect 127.0.0.1:5555 >/dev/null 2>&1 &!
+fi
+
+# Autocompletion Zsh untuk command 'android'
+_android_apps() {
+    local apps
+    if ls "$HOME"/.local/share/applications/android-*.desktop 1> /dev/null 2>&1; then
+        apps=($(grep "^Name=" "$HOME"/.local/share/applications/android-*.desktop | cut -d'=' -f2 | tr '[:upper:]' '[:lower:]' | tr ' ' '-'))
+        compadd -a apps
+    fi
+}
+compdef _android_apps android
 zstyle ':completion:*' menu select
-zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'
-zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
-zstyle ':completion:*:descriptions' format '%F{yellow}-- %d --%f'
 
-# ------------------------------------------------------------------------------
-# ZSH PLUGINS (Autosuggestions & Syntax Highlighting Standalone Fallback)
-# ------------------------------------------------------------------------------
-if [ -f "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh" ]; then
-    source "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"
-elif [ -f "$HOME/.zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh" ]; then
-    source "$HOME/.zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"
-elif [ -f "$PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh" ]; then
-    source "$PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
-fi
-ZSH_AUTOSUGGEST_STRATEGY=(history completion)
-ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=244'
+export PATH=$PATH:$HOME/.local/bin
+export PATH=$PATH:/usr/local/bin
 
-if [ -f "$HOME/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]; then
-    source "$HOME/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
-elif [ -f "$HOME/.zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]; then
-    source "$HOME/.zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
-elif [ -f "$PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]; then
-    source "$PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
-fi
+alias web="agent-web"
+alias browser="web"
 
-# ------------------------------------------------------------------------------
-# TERMUX IPC HELPER & AUTOCOMPLETION
-# ------------------------------------------------------------------------------
+export PATH="/usr/local/termux-shims:$PATH"
+alias pixel="pixel"
+alias gui="fusion-gui"
+alias gui-stop="fusion-gui-stop"
+
+# AGY Co-Pilot Daemon Alias
+alias copilot="agy-copilot"
+
+# ==============================================================================
+# TERMUX IPC HELPER & AUTOCOMPLETION (Project Fusion)
+# ==============================================================================
 paste() {
     if [ $# -eq 0 ]; then
         termux-ipc clip-get
@@ -142,75 +283,143 @@ _termux() {
         'vibrate:Picu getaran haptic HP'
         'vol:Atur volume audio media (0-15)'
         'wifi:Info status jaringan WiFi aktif'
-        'browser:Buka atau kelola WebView Fusion'
-        'launcherctl:Saklar LauncherCtl Daemon (on, off, status)'
+        'web:Buka atau kelola WebView Fusion & Agent Web Controller'
+        'browser:Alias untuk web (WebView Fusion)'
         'gui:Jalankan Cyberpunk Touch GUI'
         'gui-stop:Hentikan Cyberpunk Touch GUI'
         'ping:Cek koneksi socket server IPC'
         'help:Tampilkan panduan bantuan termux'
     )
+
     if (( CURRENT == 2 )); then
         _describe -t commands 'perintah termux' commands
-    elif (( CURRENT == 3 )) && [[ "${words[2]}" == "launcherctl" ]]; then
-        local -a lctl_cmds
-        lctl_cmds=('on:Aktifkan LauncherCtl daemon' 'off:Matikan LauncherCtl daemon (0% CPU)' 'status:Cek status LauncherCtl')
-        _describe -t lctl_cmds 'opsi launcherctl' lctl_cmds
+    elif (( CURRENT == 3 )); then
+        case $words[2] in
+            kb)
+                local -a kb_cmds
+                kb_cmds=(
+                    'hide:Sembunyikan keyboard dari layar'
+                    'show:Munculkan keyboard ke layar'
+                    'on:Aktifkan keyboard sistem (enable)'
+                    'off:Matikan keyboard sistem (disable)'
+                )
+                _describe -t kb_cmds 'opsi keyboard' kb_cmds
+                ;;
+            mouse)
+                local -a mouse_cmds
+                mouse_cmds=(
+                    'on:Aktifkan mode touch mouse'
+                    'off:Nonaktifkan mode touch mouse'
+                    'toggle:Ganti mode touch mouse (on/off)'
+                )
+                _describe -t mouse_cmds 'opsi mouse' mouse_cmds
+                ;;
+            torch)
+                local -a torch_cmds
+                torch_cmds=(
+                    'on:Nyalakan lampu senter'
+                    'off:Matikan lampu senter'
+                )
+                _describe -t torch_cmds 'opsi senter' torch_cmds
+                ;;
+            gui)
+                local -a gui_cmds
+                gui_cmds=(
+                    'start:Jalankan Touch GUI'
+                    'stop:Hentikan Touch GUI'
+                )
+                _describe -t gui_cmds 'opsi gui' gui_cmds
+                ;;
+        esac
     fi
 }
 compdef _termux termux
 
 _kb() {
     local -a kb_cmds
-    kb_cmds=('hide:Sembunyikan keyboard' 'show:Munculkan keyboard' 'on:Aktifkan keyboard' 'off:Matikan keyboard')
+    kb_cmds=(
+        'hide:Sembunyikan keyboard dari layar'
+        'show:Munculkan keyboard ke layar'
+        'on:Aktifkan keyboard sistem (enable)'
+        'off:Matikan keyboard sistem (disable)'
+    )
     _describe -t kb_cmds 'opsi keyboard' kb_cmds
 }
 compdef _kb kb
 
 _mouse() {
     local -a mouse_cmds
-    mouse_cmds=('on:Aktifkan mouse' 'off:Nonaktifkan mouse' 'toggle:Toggle mouse')
+    mouse_cmds=(
+        'on:Aktifkan mode touch mouse'
+        'off:Nonaktifkan mode touch mouse'
+        'toggle:Ganti mode touch mouse (on/off)'
+    )
     _describe -t mouse_cmds 'opsi mouse' mouse_cmds
 }
 compdef _mouse mouse
 
 _torch() {
     local -a torch_cmds
-    torch_cmds=('on:Nyalakan senter' 'off:Matikan senter')
+    torch_cmds=(
+        'on:Nyalakan lampu senter'
+        'off:Matikan lampu senter'
+    )
     _describe -t torch_cmds 'opsi senter' torch_cmds
 }
 compdef _torch torch
+# ==============================================================================
 
-# ------------------------------------------------------------------------------
-# PROJECT FUSION ENVIRONMENT & ALIASES
-# ------------------------------------------------------------------------------
-[ -f "$HOME/.fusion_env" ] && source "$HOME/.fusion_env"
+# VirGL Hardware Acceleration
+export GALLIUM_DRIVER=virpipe
+export MESA_GL_VERSION_OVERRIDE=4.3COMPAT
+export MESA_GLES_VERSION_OVERRIDE=3.2
+export MESA_NO_ERROR=1
+export LIBGL_DRI3_DISABLE=1
+export VTEST_SOCKET_NAME=/tmp/.virgl/.virgl_test
+export PULSE_SERVER=tcp:127.0.0.1:4713
+export PATH=$PATH:/usr/local/go/bin:~/go/bin
+export NODE_EXTRA_CA_CERTS="/root/.9router/mitm/rootCA.crt"
 
-alias c=clear
-alias python=python3
-alias p=python3
-alias ls="ls --color=auto"
-alias grep="grep --color=auto"
-alias fgrep="fgrep --color=auto"
-alias egrep="egrep --color=auto"
-alias diff="diff --color=auto"
-alias ip="ip --color=auto"
-alias ll="ls -l"
-alias la="ls -A"
-alias l="ls -CF"
-alias wallet="wallet"
-alias 9router="9router"
-alias router="9router"
-alias pemantau="pemantau"
-alias pmt="pemantau"
-alias telegram="pemantau"
-alias patchright="node ./wallet/patchright.js"
-alias x="x"
-alias xradar="node ~/wallet/x_webview.js"
-alias browser="termux-ipc webview"
-alias ipc="termux-ipc"
-alias copilot="agy-copilot"
-alias bashnh="bashnh"
-alias login="login"
+# opencode
+export PATH=/root/.opencode/bin:$PATH
+
+# >>> 9router env >>>
+export OPENAI_BASE_URL="http://127.0.0.1:20128/v1"
+export OPENAI_API_BASE="http://127.0.0.1:20128/v1"
+export OPENAI_API_KEY=""
+export OPENAI_MODEL="ag/gemini-3.8-flash-high"
+export FUSION_9ROUTER_ENV=1
+# <<< 9router env <<<
+export BINANCE_INSTANCE_ID="be:3d:36:e0:c1:f0"
+alias baw2="BINANCE_BAW_DIR=$HOME/.baw_w2 baw"
+
+# Ptah Trade POA Draw (Social Mining) Automation
+alias poa="poa-draw"
+alias poa-status="poa-draw --status"
+alias tab="termux-ipc tab"
+
+# AGY-Switch Multi-Account & 9Router Sync
+alias switch="agy-switch"
+alias agy-switch="agy-switch"
+alias ganti="agy-switch"
+alias agy-ganti="agy-switch"
+alias ganti-akun="agy-switch"
+alias agy-install="agy-install"
+alias install-agy="agy-install"
+alias baw3="BINANCE_BAW_DIR=$HOME/.baw_w3 baw"
+alias fastmint="/project/fastmint-fcfs/fastmint.sh"
+
+# BSC Premium RPC (QuickNode Tuan Eso)
+# export BSC_RPC_URL=\"\"
+# export BSC_WS_URL=\"\"
+# export FASTMINT_RPCS_EXTRA=\"\"
+# export FASTMINT_WS_EXTRA=\"\"
+
+# Persistent Agent Soul & Work Handover
+alias soul="eso soul"
+alias handover="eso soul prompt"
+
+# Kantor Eso - Swarm CLI
 
 # ==========================================
 # DYNAMIC TAB TITLE VIA TERMUX IPC (SILENT)
@@ -228,7 +437,13 @@ function omz_termsupport_preexec {
     local LINE="${2:gs/%/%%}"
     local CMD="${1[(wr)^(*=*|sudo|ssh|mosh|rake|-*)]:gs/%/%%}"
 
-    if [[ "$2" == *wallet* ]]; then
+    if [[ "$2" == *x_webview* || "$1" == "x" || "$1" == x\ * || "$1" == "xradar" ]]; then
+        CMD="X Radar"
+    elif [[ "$2" == *telegram.cjs* || "$1" == "telegram" || "$1" == "pemantau" || "$1" == "pmt" ]]; then
+        CMD="Telegram"
+    elif [[ "$2" == *auto_engine.cjs* || "$1" == "ai" || "$1" == "auto-engine" ]]; then
+        CMD="AI"
+    elif [[ "$2" == *wallet.cjs* || "$1" == "wallet" || "$1" == "wallet-ui" ]]; then
         CMD="Wallet"
     elif [[ "$CMD" == "if" || "$CMD" == "while" || "$CMD" == "for" || "$CMD" == "eval" ]]; then
         local -a words
@@ -239,7 +454,7 @@ function omz_termsupport_preexec {
                 *) CMD="$w"; break ;;
             esac
         done
-        [[ "$CMD" == "if" ]] && CMD="Termux"
+        [[ "$CMD" == "if" ]] && CMD="NetHunter"
     fi
 
     title "$CMD" "%100>...>${LINE}%<<"
@@ -247,11 +462,28 @@ function omz_termsupport_preexec {
 
 _termux_tab_title_preexec() {
     setopt localoptions no_monitor no_notify
+    # Jika berjalan di dalam pane Herdr, jangan utak-atik nama tab Termux utama
+    [[ -n "$HERDR_PANE_ID" || -n "$HERDR_ENV" ]] && return
     local cmd_line="$1"
     local expanded="$2"
 
-    # 1. Deteksi Wallet Daemon & Tools (prioritas utama)
-    if [[ "$cmd_line" == *wallet* || "$expanded" == *wallet* ]]; then
+    # 1. Deteksi X Radar, Telegram, AI, dan Wallet Daemon & Tools
+    if [[ "$cmd_line" == *"x_webview"* || "$cmd_line" == "x" || "$cmd_line" == x\ * || "$cmd_line" == "xradar" || "$cmd" == "x" || "$cmd" == "xradar" ]]; then
+        termux-ipc tab rename current "X Radar" >/dev/null 2>&1 &!
+        _CURRENT_TAB_TITLE="X Radar"
+        print -Pn "\e]2;X Radar\a\e]1;X Radar\a" 2>/dev/null || true
+        return
+    elif [[ "$cmd_line" == *"telegram.cjs"* || "$cmd_line" == "telegram" || "$cmd_line" == telegram\ * || "$cmd_line" == "pmt" || "$cmd_line" == pmt\ * || "$cmd_line" == "pemantau" || "$cmd_line" == pemantau\ * || "$cmd" == "telegram" || "$cmd" == "pemantau" || "$cmd" == "pmt" ]]; then
+        termux-ipc tab rename current "Telegram" >/dev/null 2>&1 &!
+        _CURRENT_TAB_TITLE="Telegram"
+        print -Pn "\e]2;Telegram\a\e]1;Telegram\a" 2>/dev/null || true
+        return
+    elif [[ "$cmd_line" == *"auto_engine.cjs"* || "$cmd_line" == "ai" || "$cmd_line" == ai\ * || "$cmd_line" == "auto-engine" || "$cmd_line" == auto-engine\ * || "$cmd" == "ai" || "$cmd" == "auto-engine" ]]; then
+        termux-ipc tab rename current "AI" >/dev/null 2>&1 &!
+        _CURRENT_TAB_TITLE="AI"
+        print -Pn "\e]2;AI\a\e]1;AI\a" 2>/dev/null || true
+        return
+    elif [[ "$cmd_line" == *wallet.cjs* || "$cmd_line" == "wallet" || "$cmd_line" == wallet\ * || "$cmd_line" == "wallet-ui" || "$cmd" == "wallet" || "$cmd" == "wallet-ui" ]]; then
         termux-ipc tab rename current "Wallet" >/dev/null 2>&1 &!
         _CURRENT_TAB_TITLE="Wallet"
         print -Pn "\e]2;Wallet\a\e]1;Wallet\a" 2>/dev/null || true
@@ -283,7 +515,7 @@ _termux_tab_title_preexec() {
             termux-ipc tab rename current "Agy" >/dev/null 2>&1 &!
             _CURRENT_TAB_TITLE="Agy"
             ;;
-        herdr)
+        herdr|herder)
             termux-ipc tab rename current "Herdr" >/dev/null 2>&1 &!
             _CURRENT_TAB_TITLE="Herdr"
             ;;
@@ -308,8 +540,9 @@ _termux_tab_title_preexec() {
 
 _termux_tab_title_precmd() {
     setopt localoptions no_monitor no_notify
+    [[ -n "$HERDR_PANE_ID" || -n "$HERDR_ENV" ]] && return
     if [[ -n "$_CURRENT_TAB_TITLE" ]]; then
-        termux-ipc tab rename current "Termux" >/dev/null 2>&1 &!
+        termux-ipc tab rename current "NetHunter" >/dev/null 2>&1 &!
         _CURRENT_TAB_TITLE=""
     fi
 }
@@ -317,3 +550,5 @@ _termux_tab_title_precmd() {
 add-zsh-hook preexec _termux_tab_title_preexec 2>/dev/null || true
 add-zsh-hook precmd _termux_tab_title_precmd 2>/dev/null || true
 
+alias gem="gem-miner"
+alias inbox='mail inbox'

@@ -1,5 +1,14 @@
 #!/usr/bin/env node
 
+if (!process._sqliteWarnSilenced) {
+    process._sqliteWarnSilenced = true;
+    const _origEmitWarning = process.emitWarning;
+    process.emitWarning = (warning, ...args) => {
+        if (String(warning?.message || warning).includes('SQLite is an experimental feature')) return;
+        return _origEmitWarning.call(process, warning, ...args);
+    };
+}
+
 /**
  * AGENT-WEB CONTROLLER (Universal Web Automation Engine)
  * Pengendali WebView otonom untuk AI Agents (Antigravity) & CLI.
@@ -119,6 +128,7 @@ function saveRecipeToDisk(recipe) {
     try {
         fs.mkdirSync(path.dirname(targetFile), { recursive: true });
         fs.writeFileSync(targetFile, JSON.stringify(db, null, 2), 'utf8');
+        try { require('/root/wallet/fusion_db.cjs').upsertRecipe(rName, db[rName]); } catch (_) {}
         return { ok: true, file: targetFile, name: rName, count: db[rName].events.length, url: db[rName].targetUrl };
     } catch (e) {
         return { ok: false, error: e.message };
@@ -273,22 +283,33 @@ async function ensureGhostWalletRunning(preferTab = false) {
         return { running: true, spawnedTab: null };
     }
 
+    const pidFile = '/tmp/ghostwallet_3333.pid';
+    let alreadyBooting = false;
+    try {
+        if (fs.existsSync(pidFile)) {
+            const pid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10);
+            if (pid > 0) { process.kill(pid, 0); alreadyBooting = true; }
+        }
+    } catch (_) {}
+
     const tabName = `ghostwallet_${Date.now().toString().slice(-4)}`;
-    console.log(`[GhostWallet] Daemon belum aktif. Memulai background daemon port 3333 (preferTab=${preferTab})...`);
+    if (!alreadyBooting) {
+        console.log(`[GhostWallet] Daemon belum aktif. Memulai background daemon port 3333 (preferTab=${preferTab})...`);
 
-    const walletCmd = 'if command -v wallet >/dev/null 2>&1; then wallet --auto --ghostwallet 3333; else for d in "$FUSION_WALLET_DIR" "$HOME/wallet" /wallet /root/wallet; do if [ -n "$d" ] && [ -d "$d" ]; then cd "$d" && { if [ -f wallet.cjs ]; then node wallet.cjs --auto --ghostwallet 3333; elif [ -f wallet.js ]; then node wallet.js --auto --ghostwallet 3333; fi; } && break; fi; done; fi';
+        const walletCmd = 'if command -v wallet >/dev/null 2>&1; then wallet --auto --ghostwallet 3333; else for d in "$FUSION_WALLET_DIR" "$HOME/wallet" /wallet /root/wallet; do if [ -n "$d" ] && [ -d "$d" ]; then cd "$d" && { if [ -f wallet.cjs ]; then node wallet.cjs --auto --ghostwallet 3333; elif [ -f wallet.js ]; then node wallet.js --auto --ghostwallet 3333; fi; } && break; fi; done; fi';
 
-    if (preferTab) {
-        runIpcTab('new', [tabName, walletCmd]);
-    } else {
-        spawn('bash', ['-c', walletCmd], { detached: true, stdio: 'ignore' }).unref();
+        if (preferTab) {
+            runIpcTab('new', [tabName, walletCmd]);
+        } else {
+            spawn('bash', ['-c', walletCmd], { detached: true, stdio: 'ignore' }).unref();
+        }
     }
 
     for (let i = 0; i < 20; i++) {
         await sleep(250);
         if (await isPortOpen(3333)) {
-            console.log(`[GhostWallet] Daemon sukses aktif di port 3333${preferTab ? ` (Tab: ${tabName})` : ' (Headless background)'}.`);
-            return { running: true, spawnedTab: preferTab ? tabName : null };
+            console.log(`[GhostWallet] Daemon sukses aktif di port 3333${preferTab && !alreadyBooting ? ` (Tab: ${tabName})` : ' (Headless background)'}.`);
+            return { running: true, spawnedTab: preferTab && !alreadyBooting ? tabName : null };
         }
     }
 
@@ -565,28 +586,9 @@ function registerProfile(profile) {
     const clean = profile.trim().toLowerCase();
     const blacklist = ['list', 'ls', 'default', 'undefined', 'null'];
     if (blacklist.includes(clean) || clean.endsWith('.device') || clean.startsWith('fresh_') || clean.startsWith('fp_')) return;
-    const paths = [
-        '/root/wallet/webview_profiles.json',
-        '/data/data/com.termux/files/home/wallet/webview_profiles.json',
-        '/wallet/webview_profiles.json'
-    ];
-    for (const p of paths) {
-        try {
-            let list = [];
-            if (fs.existsSync(p)) {
-                try { list = JSON.parse(fs.readFileSync(p, 'utf8')); } catch (_) {}
-            }
-            if (!Array.isArray(list)) list = [];
-            list = list.filter(x => x && !blacklist.includes(x.toLowerCase()) && !x.endsWith('.device') && !x.startsWith('fresh_') && !x.startsWith('fp_'));
-            if (!list.includes(profile)) {
-                list.push(profile);
-            }
-            const dir = path.dirname(p);
-            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-            fs.writeFileSync(p, JSON.stringify(list, null, 2), 'utf8');
-            try { fs.chmodSync(p, 0o666); } catch (_) {}
-        } catch (_) {}
-    }
+    try {
+        require('/root/wallet/fusion_db.cjs').addWebviewProfile(profile);
+    } catch (_) {}
 }
 
 function checkProfileSessionInfo(prof) {
@@ -631,24 +633,12 @@ function deleteProfileFromVault(prof) {
     const clean = prof.trim();
     let deletedFiles = [];
 
-    // 1. Hapus dari webview_profiles.json di semua path
-    const profileFiles = [
-        '/root/wallet/webview_profiles.json',
-        '/data/data/com.termux/files/home/wallet/webview_profiles.json',
-        '/wallet/webview_profiles.json'
-    ];
-    for (const pf of profileFiles) {
-        if (fs.existsSync(pf)) {
-            try {
-                let list = JSON.parse(fs.readFileSync(pf, 'utf8'));
-                if (Array.isArray(list) && list.includes(clean)) {
-                    list = list.filter(p => p !== clean);
-                    fs.writeFileSync(pf, JSON.stringify(list, null, 2), 'utf8');
-                    deletedFiles.push(path.basename(pf));
-                }
-            } catch (_) {}
+    // 1. Hapus dari webview.db
+    try {
+        if (require('/root/wallet/fusion_db.cjs').deleteWebviewProfile(clean)) {
+            deletedFiles.push('webview.db');
         }
-    }
+    } catch (_) {}
 
     // 2. Hapus berkas sesi dan device di direktori session
     const dirs = getAllSessionDirs();
@@ -2060,6 +2050,52 @@ async function main() {
 
     if (isListCmd) {
         const isJson = args.includes('--json') || args.includes('-j');
+        const targetMod = (cmd === 'list' || cmd === '--list' || cmd === 'ls') && args[1] && !args[1].startsWith('-')
+            ? args[1].trim()
+            : '';
+        if (targetMod) {
+            const safeMod = targetMod.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+            const dbPath = `/root/wallet/${safeMod}.db`;
+            if (!fs.existsSync(dbPath)) {
+                if (isJson) {
+                    console.log(JSON.stringify({ module: safeMod, dbPath, count: 0, totalBySymbol: {}, claims: [] }, null, 2));
+                } else {
+                    console.log(`\n\x1b[33mℹ Belum ada database akun untuk modul "${safeMod}"\x1b[0m \x1b[90m(${dbPath})\x1b[0m\n`);
+                }
+                process.exit(0);
+            }
+            const { DatabaseSync } = require('node:sqlite');
+            const modDb = new DatabaseSync(dbPath);
+            const hasTbl = modDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='claims'").get();
+            const rows = hasTbl
+                ? modDb.prepare('SELECT id, email, code, amount, symbol, chain, claim_status, x_handle, tg_account_name, tg_phone, created_at FROM claims ORDER BY id ASC').all()
+                : [];
+            const totals = {};
+            for (const r of rows) {
+                const sym = r.symbol || 'USDT';
+                totals[sym] = (totals[sym] || 0) + Number(r.amount || 0);
+            }
+            if (isJson) {
+                console.log(JSON.stringify({ module: safeMod, dbPath, count: rows.length, totalBySymbol: totals, claims: rows }, null, 2));
+                process.exit(0);
+            }
+            const totStr = Object.entries(totals).map(([sym, val]) => `+${Number(val.toFixed(8))} ${sym}`).join(', ') || '0';
+            console.log(`\n\x1b[1m\x1b[36m[LIST AKUN MODUL: ${safeMod.toUpperCase()}]\x1b[0m \x1b[97mTotal: ${rows.length} akun | Reward: \x1b[1m\x1b[32m${totStr}\x1b[0m`);
+            if (rows.length === 0) {
+                console.log(`  \x1b[90m(Database kosong)\x1b[0m\n`);
+                process.exit(0);
+            }
+            for (const r of rows) {
+                const idxStr = String(r.id).padStart(2, ' ');
+                const amtStr = `+${Number(Number(r.amount || 0).toFixed(8))} ${r.symbol || 'USDT'}`;
+                const tgStr = r.tg_account_name ? ` | TG: ${r.tg_account_name}` : '';
+                const xStr = r.x_handle ? ` | X: @${r.x_handle}` : '';
+                const stStr = r.claim_status ? ` [${r.claim_status}]` : '';
+                console.log(`  \x1b[97m${idxStr}. ${String(r.email || '-').padEnd(28, ' ')}\x1b[0m \x1b[32m${amtStr.padEnd(18, ' ')}\x1b[0m \x1b[36m${r.code || '-'}\x1b[0m\x1b[97m${stStr}${xStr}${tgStr}\x1b[0m`);
+            }
+            console.log('');
+            process.exit(0);
+        }
         const output = runIpc(isJson ? 'list --json' : 'list');
         if (output) console.log(output);
         process.exit(0);
@@ -2334,25 +2370,14 @@ async function main() {
         const profiles = new Set();
         const blacklist = ['list', 'ls', 'default', 'undefined', 'null'];
 
-        const profileFiles = [
-            '/root/wallet/webview_profiles.json',
-            '/data/data/com.termux/files/home/wallet/webview_profiles.json',
-            '/wallet/webview_profiles.json'
-        ];
-        for (const pf of profileFiles) {
-            if (fs.existsSync(pf)) {
-                try {
-                    const list = JSON.parse(fs.readFileSync(pf, 'utf8'));
-                    if (Array.isArray(list)) {
-                        list.forEach(p => {
-                            if (p && typeof p === 'string' && !blacklist.includes(p.toLowerCase()) && !p.endsWith('.device') && !p.startsWith('fp_') && !p.startsWith('fresh_')) {
-                                profiles.add(p);
-                            }
-                        });
-                    }
-                } catch (_) {}
-            }
-        }
+        try {
+            const dbProfs = require('/root/wallet/fusion_db.cjs').getWebviewProfiles();
+            dbProfs.forEach(p => {
+                if (p && typeof p === 'string' && !blacklist.includes(p.toLowerCase()) && !p.endsWith('.device') && !p.startsWith('fp_') && !p.startsWith('fresh_')) {
+                    profiles.add(p);
+                }
+            });
+        } catch (_) {}
 
         for (const d of dirs) {
             try {
@@ -2871,7 +2896,7 @@ async function main() {
             '-v', '--verbose', '--sniff', '--debug', '--show-sniff',
             '--all-rows', '--detail',
             '--keep-open', '--no-close',
-            '--cloud-mail', '--temp-mail', '--mail',
+            '--cloud-mail', '--temp-mail', '--mail', '--load', '--skip-claimed',
             '--fresh', '--incognito',
             '--direct', '--remote',
             '--help', '-h'
@@ -2914,8 +2939,10 @@ async function main() {
         if (fIdx !== -1 && args[fIdx + 1]) fromWallet = args[fIdx + 1];
         let loop = 1;
         const lIdx = args.indexOf('--loop');
-        if (lIdx !== -1 && args[lIdx + 1]) loop = parseInt(args[lIdx + 1], 10) || 1;
+        const loopExplicit = lIdx !== -1 && Boolean(args[lIdx + 1]);
+        if (loopExplicit) loop = parseInt(args[lIdx + 1], 10) || 1;
         let fresh = args.includes('--fresh') || args.includes('--incognito');
+        let load = args.includes('--load');
         let headless = args.includes('--headless');
         let engine = '';
         if (args.includes('--gecko') || args.includes('--geckoview')) {
@@ -2923,11 +2950,20 @@ async function main() {
         } else if (args.includes('--default') || args.includes('--system-webview')) {
             engine = 'default';
         } else {
+            let isPureHttpHint = false;
             try {
-                const engOut = execSync('termux-ipc webview --default-webview status', { encoding: 'utf8', timeout: 1500 }).trim().toLowerCase();
-                engine = engOut.includes('gecko') ? 'gecko' : 'default';
-            } catch (_) {
+                const rDb = JSON.parse(fs.readFileSync('/root/wallet/recipes_db.json', 'utf8'));
+                isPureHttpHint = Boolean(rDb[recipeName] && (rDb[recipeName].pureHttp || (rDb[recipeName].rules && rDb[recipeName].rules.pureHttp)));
+            } catch (_) {}
+            if (isPureHttpHint) {
                 engine = 'default';
+            } else {
+                try {
+                    const engOut = execSync('termux-ipc webview --default-webview status', { encoding: 'utf8', timeout: 1500 }).trim().toLowerCase();
+                    engine = engOut.includes('gecko') ? 'gecko' : 'default';
+                } catch (_) {
+                    engine = 'default';
+                }
             }
         }
         let ghostwallet = args.includes('--ghostwallet') || args.includes('--ghost-wallet') || args.includes('--ghost') || args.includes('--daemon') || args.includes('--sign');
@@ -3177,10 +3213,16 @@ async function main() {
             }
 
             let recipeUsesEmail = false;
+            let recipeNoWallet = false;
+            let recipeCloudMail = false;
+            let recipePureHttp = false;
             try {
                 const recipes = JSON.parse(fs.readFileSync('/root/wallet/recipes_db.json', 'utf8'));
                 const rec = recipes[recipeName];
                 if (rec) {
+                    recipeNoWallet = Boolean(rec.rules && rec.rules.noWallet);
+                    recipeCloudMail = Boolean(rec.rules && rec.rules.cloudMail);
+                    recipePureHttp = Boolean(rec.rules && rec.rules.pureHttp);
                     const recStr = JSON.stringify(rec);
                     recipeUsesEmail = recStr.includes('{{EMAIL') ||
                                       recStr.includes('{{OTP') ||
@@ -3188,36 +3230,47 @@ async function main() {
                 }
             } catch (_) {}
 
+            if (recipeNoWallet && !wallet && !wallets && !all) {
+                displayWallets = loopExplicit
+                    ? (fresh ? `FRESH (${loop}x Identitas Acak)` : `${loop}x Sesi Putaran`)
+                    : 'ALL Tersisa (Auto-Stop Saat Slot Penuh)';
+            }
+
             let isEmailStr = '';
-            const hasExplicitEmail = Boolean(email || emails || cloudMail || emailFile);
+            const hasExplicitEmail = Boolean(email || emails || cloudMail || emailFile || load);
             if (hasExplicitEmail || recipeUsesEmail) {
-                if (cloudMail) {
-                    isEmailStr = ` | Email: \x1b[36mCloud-Mail (Dynamic TLD)\x1b[0m`;
+                if (load) {
+                    isEmailStr = `DB (webview.db + Bearer)`;
+                } else if (cloudMail || (recipeCloudMail && !email && !emails && !emailFile)) {
+                    isEmailStr = `Cloud-Mail (Dynamic TLD)`;
                 } else if (email) {
-                    isEmailStr = ` | Email: \x1b[32m${email}\x1b[0m`;
+                    isEmailStr = `${email}`;
                 } else if (emails) {
-                    isEmailStr = ` | Emails: \x1b[32m${emails}\x1b[0m`;
+                    isEmailStr = `${emails}`;
                 } else if (fs.existsSync('/root/wallet/email.txt')) {
                     try {
                         const { EmailPoolManager } = require('/root/wallet/email_pool_manager.cjs');
                         const ep = new EmailPoolManager({ emailFile: emailFile || '/root/wallet/email.txt' });
                         const summ = ep.getPoolSummary();
                         if (summ.staticCount > 0) {
-                            isEmailStr = ` | Email: \x1b[32mStatic Pool (${summ.staticCount} Akun: ${summ.staticEmails.slice(0, 2).join(', ')}${summ.staticCount > 2 ? '...' : ''})\x1b[0m`;
+                            isEmailStr = `Static Pool (${summ.staticCount} Akun: ${summ.staticEmails.slice(0, 2).join(', ')}${summ.staticCount > 2 ? '...' : ''})`;
                         }
                     } catch (_) {}
                 }
             }
 
-            // Baris 1: Info Modul & Chain
-            const headerLine = `\x1b[1m\x1b[36m[INSTANT REPLAY]\x1b[0m \x1b[97mModul: "${recipeName}" | Rantai: \x1b[1m\x1b[32m${resolved.chainKey.toUpperCase()}\x1b[0m`;
+            // Label putih sejajar, seluruh nilai setelah ':' hijau seragam
+            const isNoWalletMode = Boolean(recipeNoWallet && !wallet && !wallets);
+            const modeLabel = isNoWalletMode ? 'Mode' : 'Rantai';
+            const modeVal = isNoWalletMode
+                ? (recipeUsesEmail ? 'MAIL / API' : 'NO-WALLET')
+                : resolved.chainKey.toUpperCase();
 
-            // Baris 2: Info Wallets / Target Akun (dan Email jika ada)
-            let walletLabel = 'Wallets';
+            let walletLabel = isNoWalletMode ? 'Akun' : 'Wallets';
             let walletDetail = '';
             if (displayWallets) {
                 walletDetail = displayWallets;
-                if (!displayWallets.includes('(') && !displayWallets.includes('FROM') && !displayWallets.includes('ALL')) {
+                if (!isNoWalletMode && !displayWallets.includes('(') && !displayWallets.includes('FROM') && !displayWallets.includes('ALL')) {
                     walletLabel = 'Wallet';
                 }
             } else if (wallet) {
@@ -3226,29 +3279,39 @@ async function main() {
             } else {
                 walletDetail = 'Default (eso.db)';
             }
-            const walletLine = `  \x1b[33m${walletLabel.padEnd(7, ' ')}\x1b[0m : \x1b[97m${walletDetail}\x1b[0m${isEmailStr}`;
 
-            // Baris 3: Info WebView & Execution Mode
-            const webviewParts = [
-                engine === 'gecko' ? '\x1b[33mGECKO\x1b[0m' : '\x1b[90mSYSTEM\x1b[0m',
-                headless ? '\x1b[36mHEADLESS\x1b[0m' : '\x1b[32mVISUAL\x1b[0m',
-                turbo ? `\x1b[36mTURBO${noJit ? ' (NO-JIT)' : ' (JIT)'}\x1b[0m` : (jit ? '\x1b[33mJIT\x1b[0m' : ''),
-                (concurrency > 1 && burst <= 1) ? `\x1b[33mPARALEL (x${concurrency})\x1b[0m` : '',
-                burst > 1 ? `\x1b[35mBURST (x${burst} Tab Paralel)\x1b[0m` : '',
-                pxLabel ? `\x1b[35mPROXY: ${pxLabel}\x1b[0m` : '',
-                ghostwallet ? '\x1b[35mGHOST-DAEMON\x1b[0m' : '',
-                wire ? '\x1b[36mWIRE\x1b[0m' : '',
-                doze ? '\x1b[35mDOZE\x1b[0m' : '',
-                snap ? '\x1b[36mSNAP\x1b[0m' : '',
-                restore ? '\x1b[32mRESTORE\x1b[0m' : '',
-                fresh ? '\x1b[36mFRESH-ID\x1b[0m' : '',
-                showSniff ? '\x1b[36mSNIFF: VERBOSE\x1b[0m' : ''
-            ].filter(Boolean);
-            const webviewLine = `  \x1b[36mWebView\x1b[0m : ${webviewParts.join(' | ')}`;
+            const modulLine  = `\x1b[97m${"Modul".padEnd(7, ' ')} :\x1b[0m \x1b[1m\x1b[32m"${recipeName}"\x1b[0m`;
+            const modeLine   = `\x1b[97m${modeLabel.padEnd(7, ' ')} : ${modeVal}\x1b[0m`;
+            const walletLine = `\x1b[97m${walletLabel.padEnd(7, ' ')} : ${walletDetail}\x1b[0m`;
+            const emailLine  = isEmailStr ? `\n\x1b[97m${"Email".padEnd(7, ' ')} : ${isEmailStr}\x1b[0m` : '';
 
-            console.log(`\n${headerLine}\n${walletLine}\n${webviewLine}`);
+            const webviewParts = recipePureHttp
+                ? [
+                    'PURE-HTTP (Impit TLS)',
+                    pxLabel ? `PROXY: ${pxLabel}` : '',
+                    showSniff ? 'SNIFF: VERBOSE' : ''
+                ].filter(Boolean)
+                : [
+                    engine === 'gecko' ? 'GECKO' : 'SYSTEM',
+                    headless ? 'HEADLESS' : 'VISUAL',
+                    turbo ? `TURBO${noJit ? ' (NO-JIT)' : ' (JIT)'}` : (jit ? 'JIT' : ''),
+                    (concurrency > 1 && burst <= 1) ? `PARALEL (x${concurrency})` : '',
+                    burst > 1 ? `BURST (x${burst} Tab Paralel)` : '',
+                    pxLabel ? `PROXY: ${pxLabel}` : '',
+                    ghostwallet ? 'GHOST-DAEMON' : '',
+                    wire ? 'WIRE' : '',
+                    doze ? 'DOZE' : '',
+                    snap ? 'SNAP' : '',
+                    restore ? 'RESTORE' : '',
+                    fresh ? 'FRESH-ID' : '',
+                    showSniff ? 'SNIFF: VERBOSE' : ''
+                ].filter(Boolean);
+            const webviewLabel = recipePureHttp ? 'Engine' : 'WebView';
+            const webviewLine = `\x1b[97m${webviewLabel.padEnd(7, ' ')} : ${webviewParts.join(' | ')}\x1b[0m`;
 
-            const res = await pb.playRecipe(recipeName, { wallet, wallets, loop, chain: resolved.chainKey, engine, headless, url, ghostwallet, proxy, proxyFile, rotateProxy, concurrency, all, from: fromWallet, showSniff, turbo, jit, noJit, wire, burst, doze, email, emails, emailFile, cloudMail, snap, restore, fresh });
+            console.log(`\n\x1b[1m\x1b[32m[MODUL EKSEKUTOR]\x1b[0m\n${modulLine}\n${modeLine}\n${walletLine}${emailLine}\n${webviewLine}`);
+
+            const res = await pb.playRecipe(recipeName, { wallet, wallets, loop, loopExplicit, chain: resolved.chainKey, engine, headless, url, ghostwallet, proxy, proxyFile, rotateProxy, concurrency, all, from: fromWallet, showSniff, turbo, jit, noJit, wire, burst, doze, email, emails, emailFile, cloudMail, load, skipClaimed: args.includes('--skip-claimed'), snap, restore, fresh });
             if (res.error) {
                 console.error(`\x1b[1m\x1b[31m✗ Error:\x1b[0m \x1b[97m${res.error}\x1b[0m`);
                 process.exitCode = 1;
@@ -3257,7 +3320,7 @@ async function main() {
                 const successList = res.results.filter(r => (r.finalStatus || '').startsWith('SUKSES') || r.isSuccess);
                 const failList = res.results.filter(r => (r.finalStatus || '').startsWith('GAGAL') || (r.finalStatus || '').startsWith('ERROR'));
                 const claimedList = res.results.filter(r => (r.finalStatus || '').startsWith('SUDAH KLAIM') || r.isAlreadyClaimed);
-                const soldOutList = res.results.filter(r => (r.finalStatus || '').startsWith('HABIS') || r.isSoldOut);
+                const soldOutList = res.results.filter(r => (r.finalStatus || '').startsWith('HABIS') || (r.finalStatus || '').includes('Kuota hadiah vault telah habis') || r.isSoldOut);
                 const successRate = totalWallets > 0 ? ((successList.length / totalWallets) * 100).toFixed(1) : '0.0';
 
                 // Hitung total akumulasi reward per token/poin
@@ -3318,22 +3381,53 @@ async function main() {
                     }
                 }
 
-                runIpcToast('Tab WebView ditutup');
-                console.log(`  \x1b[1m\x1b[97m${"Tab WebView:".padEnd(18, " ")}\x1b[0m\x1b[32m✓ Ditutup\x1b[0m\n`);
+                const lastClaim = [...res.results].reverse().find(r => r && r.claimSummary)?.claimSummary;
+                if (lastClaim && lastClaim.totalSlots) {
+                    const remAmtStr = lastClaim.remainingAmount !== null ? ` (Sisa Pool: ${lastClaim.remainingAmount} ${lastClaim.symbol})` : '';
+                    const remTgStr = lastClaim.remainingTg !== null && lastClaim.remainingTg !== undefined ? ` | Sisa TG: ${lastClaim.remainingTg}` : '';
+                    console.log(`  \x1b[1m\x1b[97m${"Info Paket:".padEnd(18, " ")}\x1b[33mSlot ${lastClaim.claimedSlots}/${lastClaim.totalSlots} (Sisa Slot: ${lastClaim.remainingSlots})\x1b[0m \x1b[97m| Pool: ${lastClaim.claimedAmount}/${lastClaim.totalAmount} ${lastClaim.symbol}${remAmtStr}${remTgStr}\x1b[0m`);
+                }
+
+                if (recipePureHttp) {
+                    console.log(`  \x1b[1m\x1b[97m${"Engine:".padEnd(18, " ")}\x1b[0m\x1b[32mPure-HTTP Selesai\x1b[0m\n`);
+                } else {
+                    runIpcToast('Tab WebView ditutup');
+                    console.log(`  \x1b[1m\x1b[97m${"Tab WebView:".padEnd(18, " ")}\x1b[0m\x1b[32m✓ Ditutup\x1b[0m\n`);
+                }
             } else {
-                console.log(`\n\x1b[1m\x1b[32m[REPLAY SELESAI]\x1b[0m \x1b[97mWaktu: ${res.elapsed} | Status: OK\x1b[0m`);
+                const statusBadge = (res.finalStatus || '').startsWith('GAGAL') || (res.finalStatus || '').startsWith('HABIS') || res.isSoldOut ? '\x1b[31mFAIL\x1b[0m' : '\x1b[32mOK\x1b[0m';
+                console.log(`\n\x1b[1m\x1b[32m[REPLAY SELESAI]\x1b[0m \x1b[97mWaktu: ${res.elapsed} | Status: ${statusBadge}\x1b[0m`);
                 if (res.address) console.log(`  \x1b[97m${"Alamat:".padEnd(18, " ")}\x1b[32m${res.address}\x1b[0m \x1b[97m(${res.chain})\x1b[0m`);
-                (res.steps || []).forEach((st, idx) => {
-                    const tagCol = `${idx + 1}. [${st.step.toUpperCase()}]`.padEnd(18, ' ');
-                    const skipInfo = st.skipped ? ` \x1b[97m(${st.skipped})\x1b[0m` : '';
-                    const okBadge = st.ok ? `\x1b[32m✓ OK\x1b[0m` : `\x1b[31m✗ GAGAL\x1b[0m`;
-                    const targetPadded = (st.target || '-').padEnd(16, ' ');
-                    console.log(`  \x1b[97m${tagCol}${targetPadded} -> ${okBadge}${skipInfo}\x1b[0m`);
-                });
-                if (res.finalStatus) console.log(`  \x1b[1m\x1b[97m${"Status Akhir:".padEnd(18, " ")}\x1b[32m${res.finalStatus}\x1b[0m`);
-                if (res.reward && res.reward.formatted) console.log(`  \x1b[1m\x1b[97m${"Reward:".padEnd(18, " ")}\x1b[1m\x1b[32m${res.reward.formatted}\x1b[0m`);
-                runIpcToast('Tab WebView ditutup');
-                console.log(`  \x1b[1m\x1b[97m${"Tab WebView:".padEnd(18, " ")}\x1b[0m\x1b[32m✓ Ditutup\x1b[0m\n`);
+                const cs = res.claimSummary;
+                if (cs) {
+                    console.log(`  \x1b[97m${"Email:".padEnd(18, " ")}\x1b[36m${cs.email}\x1b[0m`);
+                    const xStr = cs.xHandle ? `@${cs.xHandle}` : '-';
+                    const tgStr = cs.tgAccountName ? `${cs.tgAccountName}${cs.tgPhone ? ` (${cs.tgPhone})` : ''}` : '-';
+                    const remTgStr = cs.remainingTg !== null && cs.remainingTg !== undefined ? ` | Sisa TG: ${cs.remainingTg}` : '';
+                    console.log(`  \x1b[97m${"X / Telegram:".padEnd(18, " ")}\x1b[97m${xStr} | ${tgStr}${remTgStr}\x1b[0m`);
+                    if (cs.totalSlots) {
+                        const remAmtStr = cs.remainingAmount !== null ? ` (Sisa Pool: ${cs.remainingAmount} ${cs.symbol})` : '';
+                        console.log(`  \x1b[97m${"Info Paket:".padEnd(18, " ")}\x1b[33mSlot ${cs.claimedSlots}/${cs.totalSlots} (Sisa Slot: ${cs.remainingSlots})\x1b[0m \x1b[97m| Pool: ${cs.claimedAmount}/${cs.totalAmount} ${cs.symbol}${remAmtStr}\x1b[0m`);
+                    }
+                    console.log(`  \x1b[1m\x1b[97m${"Reward:".padEnd(18, " ")}\x1b[1m\x1b[32m+${cs.amount} ${cs.symbol}\x1b[0m \x1b[97m[${cs.claimStatus}]\x1b[0m`);
+                } else {
+                    const stepsList = res.steps || [];
+                    const failedSteps = stepsList.filter(s => !s.ok && !s.skipped);
+                    if (failedSteps.length > 0) {
+                        failedSteps.forEach(s => {
+                            console.log(`  \x1b[31m[${s.step.toUpperCase()}] ${s.error || 'Gagal'}\x1b[0m`);
+                        });
+                    }
+                    if (res.finalStatus) console.log(`  \x1b[1m\x1b[97m${"Status Akhir:".padEnd(18, " ")}\x1b[32m${res.finalStatus}\x1b[0m`);
+                    if (res.reward && res.reward.formatted) console.log(`  \x1b[1m\x1b[97m${"Reward:".padEnd(18, " ")}\x1b[1m\x1b[32m${res.reward.formatted}\x1b[0m`);
+                }
+
+                if (recipePureHttp) {
+                    console.log(`  \x1b[1m\x1b[97m${"Engine:".padEnd(18, " ")}\x1b[0m\x1b[32mPure-HTTP Selesai\x1b[0m\n`);
+                } else {
+                    runIpcToast('Tab WebView ditutup');
+                    console.log(`  \x1b[1m\x1b[97m${"Tab WebView:".padEnd(18, " ")}\x1b[0m\x1b[32m✓ Ditutup\x1b[0m\n`);
+                }
             }
             await pb.close();
             process.exit(0);

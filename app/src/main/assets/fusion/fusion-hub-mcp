@@ -1,0 +1,339 @@
+#!/usr/bin/env node
+
+/**
+ * FUSION-HUB-MCP SERVER (Unified 1-Pintu Gateway)
+ * Menggabungkan Ghost Wallet, WebView/Pure-HTTP, Telegram, X, Cloud-Mail, dan Sadap
+ * ke dalam 1 MCP Server & 1 CLI JSON Gateway untuk AI Agent.
+ */
+
+const readline = require('readline');
+const { fusionHub } = require('/root/wallet/fusion_hub_engine.cjs');
+
+const TOOLS = [
+    {
+        name: 'fusion_status',
+        description: '1-call health check of all systems: Ghost Wallet (3333 & eso.db), WebView CDP (9222 & recipes), Telegram, X/Twitter, Cloud-Mail, Sadap capture, and ADB (optional auto_heal: true).',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                auto_heal: { type: 'boolean' }
+            }
+        }
+    },
+    {
+        name: 'fusion_wallet',
+        description: 'Control Ghost Wallet & eso.db: status, start_daemon, balance, pool_summary, pool_list, pool_get, rpc, chain_switch, wallet_switch, send.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                action: { type: 'string', enum: ['status', 'start_daemon', 'balance', 'pool_summary', 'pool_list', 'pool_get', 'rpc', 'chain_switch', 'wallet_switch', 'send'] },
+                chain: { type: 'string' },
+                wallet_name: { type: 'string' },
+                identifier: { type: 'string' },
+                method: { type: 'string' },
+                params: { type: 'array' },
+                amount: { type: 'string' },
+                to: { type: 'string' },
+                limit: { type: 'number' },
+                offset: { type: 'number' },
+                search: { type: 'string' }
+            },
+            required: ['action']
+        }
+    },
+    {
+        name: 'fusion_web',
+        description: 'Control WebView, Pure-HTTP runner, CDP recording & recipes: state, navigate, snapshot, click, click_human, fill, press, api_call, network_inspect, token_sniff, record_start, record_stop, teleport_save, teleport_restore, gc, close, recipes_list, recipe_get, recipe_save, recipe_test, play, proxy_check.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                action: { type: 'string', enum: ['state', 'navigate', 'snapshot', 'click', 'click_human', 'fill', 'press', 'api_call', 'network_inspect', 'token_sniff', 'record_start', 'record_stop', 'teleport_save', 'teleport_restore', 'gc', 'close', 'recipes_list', 'recipe_get', 'recipe_save', 'recipe_test', 'recipe_verify', 'play', 'proxy_check'] },
+                url: { type: 'string' },
+                profile: { type: 'string' },
+                target: { type: 'string' },
+                value: { type: 'string' },
+                key: { type: 'string' },
+                method: { type: 'string' },
+                body: {},
+                headers: { type: 'object' },
+                filter: { type: 'string' },
+                name: { type: 'string' },
+                recipe: {},
+                wallets: { type: 'string' },
+                from: { type: 'string' },
+                all: { type: 'boolean' },
+                parallel: { type: 'number' },
+                proxy: { type: 'string' },
+                headless: { type: 'boolean' },
+                turbo: { type: 'boolean' },
+                save: { type: 'boolean' },
+                dry_run: { type: 'boolean' },
+                skip_claimed: { type: 'boolean' },
+                max_depth: { type: 'number' },
+                timeout_ms: { type: 'number' }
+            },
+            required: ['action']
+        }
+    },
+    {
+        name: 'fusion_telegram',
+        description: 'Control Telegram bot/session & trigger modules: status, send, recent, search, trigger_module.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                action: { type: 'string', enum: ['status', 'send', 'recent', 'search', 'trigger_module'] },
+                text: { type: 'string' },
+                chat_id: { type: 'string' },
+                parse_mode: { type: 'string' },
+                limit: { type: 'number' },
+                keyword: { type: 'string' },
+                recipe: { type: 'string' },
+                url: { type: 'string' },
+                wallets: { type: 'string' },
+                all: { type: 'boolean' }
+            },
+            required: ['action']
+        }
+    },
+    {
+        name: 'fusion_x',
+        description: 'Control X/Twitter native HTTP GraphQL & quests: status, post, like_retweet, follow, quest, trigger_module.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                action: { type: 'string', enum: ['status', 'post', 'like_retweet', 'follow', 'quest', 'trigger_module'] },
+                profile: { type: 'string' },
+                text: { type: 'string' },
+                reply_to_tweet_id: { type: 'string' },
+                tweet_id: { type: 'string' },
+                mode: { type: 'string' },
+                username: { type: 'string' },
+                follow_username: { type: 'string' },
+                reply_text: { type: 'string' },
+                recipe: { type: 'string' },
+                url: { type: 'string' },
+                wallets: { type: 'string' },
+                all: { type: 'boolean' }
+            },
+            required: ['action']
+        }
+    },
+    {
+        name: 'fusion_mail',
+        description: 'Control Cloud-Mail temporary emails & OTP extraction: config, new_email, inbox, wait_otp, wait_link, mute.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                action: { type: 'string', enum: ['config', 'new_email', 'inbox', 'wait_otp', 'wait_link', 'mute'] },
+                domain: { type: 'string' },
+                site: { type: 'string' },
+                email: { type: 'string' },
+                limit: { type: 'number' },
+                timeout_sec: { type: 'number' },
+                since_id: { type: 'number' },
+                silent: { type: 'boolean' }
+            },
+            required: ['action']
+        }
+    },
+    {
+        name: 'fusion_sadap',
+        description: 'Control live mitmproxy capture (/root/wallet/sadap_capture.jsonl) and extract/save auto-parameterized Pure-HTTP/API recipes or accounts: start, stop, summary, inspect, extract_recipe, extract_account, clear.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                action: { type: 'string', enum: ['start', 'stop', 'summary', 'inspect', 'extract_recipe', 'extract_account', 'clear'] },
+                port: { type: 'number' },
+                filter: { type: 'string' },
+                clear: { type: 'boolean' },
+                url_contains: { type: 'string' },
+                method: { type: 'string' },
+                limit: { type: 'number' },
+                name: { type: 'string' },
+                module_name: { type: 'string' },
+                label: { type: 'string' },
+                label_prefix: { type: 'string' },
+                field_map: { type: 'object' },
+                chain: { type: 'string' },
+                symbol: { type: 'string' },
+                since_ts: { type: 'number' },
+                no_wallet: { type: 'boolean' },
+                wallet_address: { type: 'string' },
+                email: { type: 'string' },
+                target_url: { type: 'string' },
+                save: { type: 'boolean' }
+            },
+            required: ['action']
+        }
+    },
+    {
+        name: 'fusion_ipc',
+        description: 'Control Android Termux UI via termux-ipc: ping, toast, vibrate, clip_get, clip_set, input, tab (list/new/close/focus/rename/env), left_canvas (open/profile/eval/stop), keyboard, mouse, x11, raw.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                action: { type: 'string', enum: ['ping', 'toast', 'vibrate', 'clip_get', 'clip_set', 'input', 'tab', 'left_canvas', 'keyboard', 'mouse', 'x11', 'raw'] },
+                subaction: { type: 'string' },
+                text: { type: 'string' },
+                ms: { type: 'number' },
+                name: { type: 'string' },
+                new_name: { type: 'string' },
+                command: { type: 'string' },
+                url: { type: 'string' },
+                profile: { type: 'string' },
+                script: { type: 'string' }
+            },
+            required: ['action']
+        }
+    },
+    {
+        name: 'fusion_adb',
+        description: 'Control Android OS system-wide via ADB (auto-selects 127.0.0.1:5555 or specified serial): devices, screencap, ui_dump, tap (coordinates or text/desc/resource_id), swipe, text, keyevent, app_launch, app_stop, app_inspect, apk_scan, app_current, app_list, intent, logcat, forward, shell, record_start, record_stop, record_status.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                action: { type: 'string', enum: ['devices', 'screencap', 'ui_dump', 'tap', 'swipe', 'text', 'keyevent', 'app_launch', 'app_stop', 'app_inspect', 'apk_scan', 'app_current', 'app_list', 'intent', 'logcat', 'forward', 'shell', 'record_start', 'record_stop', 'record_status'] },
+                serial: { type: 'string' },
+                out_path: { type: 'string' },
+                raw: { type: 'boolean' },
+                filter: { type: 'string' },
+                limit: { type: 'number' },
+                x: { type: 'number' },
+                y: { type: 'number' },
+                text: { type: 'string' },
+                desc: { type: 'string' },
+                resource_id: { type: 'string' },
+                x1: { type: 'number' },
+                y1: { type: 'number' },
+                x2: { type: 'number' },
+                y2: { type: 'number' },
+                duration_ms: { type: 'number' },
+                key: { type: 'string' },
+                package: { type: 'string' },
+                activity: { type: 'string' },
+                third_party: { type: 'boolean' },
+                url: { type: 'string' },
+                subaction: { type: 'string' },
+                local: { type: 'string' },
+                remote: { type: 'string' },
+                command: { type: 'string' },
+                timeout_ms: { type: 'number' },
+                confirm_termux_restart: { type: 'boolean' },
+                save: { type: 'boolean' },
+                name: { type: 'string' },
+                keep_apk: { type: 'boolean' }
+            },
+            required: ['action']
+        }
+    }
+];
+
+async function handleToolCall(name, args) {
+    let res;
+    switch (name) {
+        case 'fusion_status':
+            res = await fusionHub.status(args);
+            break;
+        case 'fusion_wallet':
+            res = await fusionHub.wallet(args);
+            break;
+        case 'fusion_web':
+            res = await fusionHub.web(args);
+            break;
+        case 'fusion_telegram':
+            res = await fusionHub.telegram(args);
+            break;
+        case 'fusion_x':
+            res = await fusionHub.x(args);
+            break;
+        case 'fusion_mail':
+            res = await fusionHub.mail(args);
+            break;
+        case 'fusion_sadap':
+            res = await fusionHub.sadap(args);
+            break;
+        case 'fusion_ipc':
+            res = await fusionHub.ipc(args);
+            break;
+        case 'fusion_adb':
+            res = await fusionHub.adb(args);
+            break;
+        default:
+            throw new Error(`Tool not found: ${name}`);
+    }
+    return JSON.stringify(res, null, 2);
+}
+
+// CLI one-shot mode: fusion-hub-mcp --cli <tool_name> '<json_args>'
+if (process.argv[2] === '--cli') {
+    const toolName = process.argv[3] || 'fusion_status';
+    let cliArgs = {};
+    if (process.argv[4]) {
+        try { cliArgs = JSON.parse(process.argv[4]); } catch (e) {
+            console.error(JSON.stringify({ ok: false, error: `Invalid JSON args: ${e.message}` }));
+            process.exit(1);
+        }
+    }
+    handleToolCall(toolName, cliArgs)
+        .then((out) => { console.log(out); process.exit(0); })
+        .catch((err) => { console.error(JSON.stringify({ ok: false, error: err.message })); process.exit(1); });
+} else {
+    function sendResponse(id, result, error = null) {
+        const payload = { jsonrpc: '2.0', id };
+        if (error) payload.error = error;
+        else payload.result = result;
+        process.stdout.write(JSON.stringify(payload) + '\n');
+    }
+
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
+    let inFlight = 0;
+
+    rl.on('line', async (line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        let parsed;
+        try { parsed = JSON.parse(trimmed); } catch (_) {
+            sendResponse(null, null, { code: -32700, message: 'Parse error' });
+            return;
+        }
+        const { id, method, params } = parsed;
+        if (id === undefined || id === null) return;
+        inFlight++;
+        try {
+            switch (method) {
+                case 'initialize':
+                    sendResponse(id, {
+                        protocolVersion: '2024-11-05',
+                        serverInfo: { name: 'fusion-hub-mcp', version: '1.0.0' },
+                        capabilities: { tools: {} }
+                    });
+                    break;
+                case 'ping':
+                    sendResponse(id, {});
+                    break;
+                case 'tools/list':
+                    sendResponse(id, { tools: TOOLS });
+                    break;
+                case 'tools/call': {
+                    const { name, arguments: toolArgs } = params || {};
+                    const outputText = await handleToolCall(name, toolArgs || {});
+                    sendResponse(id, { content: [{ type: 'text', text: outputText }] });
+                    break;
+                }
+                default:
+                    sendResponse(id, null, { code: -32601, message: `Method not found: ${method}` });
+            }
+        } catch (err) {
+            sendResponse(id, null, { code: -32000, message: err.message || 'Internal MCP error' });
+        } finally {
+            inFlight--;
+        }
+    });
+
+    rl.on('close', async () => {
+        while (inFlight > 0) await new Promise(r => setTimeout(r, 50));
+        process.exit(0);
+    });
+    process.on('SIGINT', () => process.exit(0));
+    process.on('SIGTERM', () => process.exit(0));
+}
