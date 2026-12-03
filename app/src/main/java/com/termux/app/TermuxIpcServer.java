@@ -1749,16 +1749,39 @@ public class TermuxIpcServer {
                                 outputStream.flush();
                                 continue;
                             } else if (strTrim.equalsIgnoreCase("SELF_HEAL_PERMS")) {
-                                String healCmd = "pm grant com.termux android.permission.READ_CONTACTS && "
-                                    + "pm grant com.termux android.permission.READ_CALENDAR && "
-                                    + "appops set com.termux GET_USAGE_STATS allow && "
-                                    + "CUR=$(settings get secure enabled_accessibility_services); "
-                                    + "SVC='com.termux/com.termux.app.launcher.LockAccessibilityService'; "
-                                    + "if [ \"$CUR\" = 'null' ] || [ -z \"$CUR\" ]; then settings put secure enabled_accessibility_services \"$SVC\"; "
-                                    + "elif echo \"$CUR\" | grep -qv \"$SVC\"; then settings put secure enabled_accessibility_services \"$CUR:$SVC\"; fi; "
-                                    + "settings put secure accessibility_enabled 1 && echo HEALED";
-                                outputStream.write((runPrivilegedCommandJson(healCmd).toString() + "\n").getBytes());
+                                outputStream.write((runPrivilegedCommandJson(buildHealPermsCommand()).toString() + "\n").getBytes());
                                 outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("PRIV_FAST ")) {
+                                String cmd = strTrim.substring(10).trim();
+                                outputStream.write((runFastPrivCommandJson(cmd).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("UI_PASTE")) {
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService
+                                    .pasteToFocusedInput().toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("UI_DOUBLE_TAP ")) {
+                                String q = strTrim.substring(14).trim();
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService
+                                    .doubleTapByQuery(q).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("UI_LAST_TOAST")) {
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService
+                                    .lastToastJson().toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("TTS_SPEAK ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String text = strTrim.substring(10).trim();
+                                runOnUiJson(act, outputStream, () -> act.ttsSpeakIpc(text));
+                                continue;
+                            } else if (strTrim.startsWith("FILE_OPEN ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String path = strTrim.substring(10).trim();
+                                runOnUiJson(act, outputStream, () -> act.fileOpenIpc(path));
                                 continue;
                             } else if (strTrim.equalsIgnoreCase("UI_INTERACTIVE_DUMP")) {
                                 outputStream.write((com.termux.app.launcher.LockAccessibilityService
@@ -1941,6 +1964,73 @@ public class TermuxIpcServer {
             return new String(baos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
         } catch (Throwable t) {
             return "ERROR: " + t.getMessage() + "\n";
+        }
+    }
+
+    private static final Object PRIV_SHELL_LOCK = new Object();
+    private static Process sFastPrivProc;
+    private static java.io.BufferedWriter sFastPrivWriter;
+    private static BufferedReader sFastPrivReader;
+    private static volatile boolean sAutoHealAttempted;
+
+    private static String buildHealPermsCommand() {
+        return "pm grant com.termux android.permission.READ_CONTACTS && "
+            + "pm grant com.termux android.permission.READ_CALENDAR && "
+            + "appops set com.termux GET_USAGE_STATS allow && "
+            + "CUR=$(settings get secure enabled_accessibility_services); "
+            + "SVC='com.termux/com.termux.app.launcher.LockAccessibilityService'; "
+            + "if [ \"$CUR\" = 'null' ] || [ -z \"$CUR\" ]; then settings put secure enabled_accessibility_services \"$SVC\"; "
+            + "elif echo \"$CUR\" | grep -qv \"$SVC\"; then settings put secure enabled_accessibility_services \"$CUR:$SVC\"; fi; "
+            + "settings put secure accessibility_enabled 1 && echo HEALED";
+    }
+
+    public static void scheduleAutoHealPerms() {
+        if (sAutoHealAttempted) return;
+        sAutoHealAttempted = true;
+        Thread t = new Thread(() -> {
+            try {
+                Thread.sleep(2500L);
+                if (!com.termux.app.launcher.LockAccessibilityService.isServiceConnected()
+                    && com.termux.privileged.PrivilegedBackendManager.getInstance().isPrivilegedAvailable()) {
+                    runPrivilegedCommandJson(buildHealPermsCommand());
+                }
+            } catch (Throwable ignored) {}
+        }, "ipc-auto-heal");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static JSONObject runFastPrivCommandJson(String cmd) {
+        JSONObject res = new JSONObject();
+        synchronized (PRIV_SHELL_LOCK) {
+            try {
+                if (sFastPrivProc == null || !sFastPrivProc.isAlive()) {
+                    ProcessBuilder pb = new ProcessBuilder("su");
+                    pb.redirectErrorStream(true);
+                    sFastPrivProc = pb.start();
+                    sFastPrivWriter = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
+                        sFastPrivProc.getOutputStream(), java.nio.charset.StandardCharsets.UTF_8));
+                    sFastPrivReader = new BufferedReader(new InputStreamReader(
+                        sFastPrivProc.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+                }
+                String marker = "__FUSION_END_" + System.nanoTime() + "__";
+                sFastPrivWriter.write(cmd + "\necho " + marker + "\n");
+                sFastPrivWriter.flush();
+                StringBuilder out = new StringBuilder();
+                String line;
+                while ((line = sFastPrivReader.readLine()) != null) {
+                    if (marker.equals(line.trim())) break;
+                    if (out.length() > 0) out.append('\n');
+                    out.append(line);
+                }
+                return res.put("status", "ok").put("backend", "PERSISTENT_SU").put("output", out.toString());
+            } catch (Throwable t) {
+                try { if (sFastPrivProc != null) sFastPrivProc.destroy(); } catch (Throwable ignored) {}
+                sFastPrivProc = null;
+                sFastPrivWriter = null;
+                sFastPrivReader = null;
+                return runPrivilegedCommandJson(cmd);
+            }
         }
     }
 

@@ -1795,6 +1795,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         setContentView(R.layout.activity_termux);
         com.termux.webview.FusionBootstrapHelper.extractSetupIfNeeded(this);
         com.termux.app.TermuxIpcServer.startServer(this);
+        com.termux.app.TermuxIpcServer.scheduleAutoHealPerms();
         com.termux.webview.FusionWebViewManager.init(this);
         initClipboardSync();
         com.termux.app.x11.ChrootDistro.setOnSyncCompleted(() -> runOnUiThread(() -> refreshLinuxApps(false)));
@@ -29234,6 +29235,68 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(i);
             return res.put("status", "ok").put("package", getPackageName());
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    @Nullable private android.speech.tts.TextToSpeech mIpcTts;
+    private volatile boolean mIpcTtsReady;
+
+    /** IPC Helper: Speaks text via Android TextToSpeech (lazy-initialized on demand). */
+    @NonNull
+    org.json.JSONObject ttsSpeakIpc(@NonNull String text) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            String msg = text.trim();
+            if (msg.isEmpty()) return res.put("status", "error").put("message", "Empty text");
+            if (mIpcTts == null) {
+                mIpcTtsReady = false;
+                mIpcTts = new android.speech.tts.TextToSpeech(getApplicationContext(), status -> {
+                    if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                        mIpcTtsReady = true;
+                        if (mIpcTts != null) {
+                            mIpcTts.speak(msg, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "ipc_tts");
+                        }
+                    }
+                });
+                return res.put("status", "ok").put("initializing", true).put("length", msg.length());
+            }
+            if (mIpcTtsReady) {
+                mIpcTts.speak(msg, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "ipc_tts");
+            }
+            return res.put("status", "ok").put("ready", mIpcTtsReady).put("length", msg.length());
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Opens a local file with the default Android viewer via FileProvider. */
+    @NonNull
+    org.json.JSONObject fileOpenIpc(@NonNull String path) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            java.io.File f = new java.io.File(path.trim());
+            if (!f.exists()) return res.put("status", "error").put("message", "File not found: " + path);
+            String name = f.getName();
+            int dot = name.lastIndexOf('.');
+            String ext = dot >= 0 ? name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT) : "";
+            String mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+            if (mime == null || mime.isEmpty()) mime = "*/*";
+            Uri uri;
+            try {
+                uri = getManagedWallpaperTempFileUri(f);
+            } catch (IllegalArgumentException ignored) {
+                uri = Uri.fromFile(f);
+            }
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(uri, mime)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                    | android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(intent);
+            return res.put("status", "ok").put("path", f.getAbsolutePath()).put("mime", mime);
         } catch (Exception e) {
             try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
             return res;

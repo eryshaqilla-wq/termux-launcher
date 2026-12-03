@@ -18,6 +18,9 @@ public class LockAccessibilityService extends AccessibilityService {
     private static final Object WINDOW_LOCK = new Object();
     private static volatile String sLastPackage = "";
     private static volatile long sLastWindowChangeMs = 0L;
+    private static volatile String sLastToastText = "";
+    private static volatile String sLastToastPkg = "";
+    private static volatile long sLastToastTimeMs = 0L;
 
     @Override
     protected void onServiceConnected() {
@@ -34,13 +37,31 @@ public class LockAccessibilityService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event != null && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+        if (event == null) return;
+        int type = event.getEventType();
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             CharSequence pkg = event.getPackageName();
             if (pkg != null && pkg.length() > 0) {
                 synchronized (WINDOW_LOCK) {
                     sLastPackage = pkg.toString();
                     sLastWindowChangeMs = android.os.SystemClock.uptimeMillis();
                     WINDOW_LOCK.notifyAll();
+                }
+            }
+        } else if (type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            java.util.List<CharSequence> texts = event.getText();
+            if (texts != null && !texts.isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                for (CharSequence cs : texts) {
+                    if (cs != null && cs.length() > 0) {
+                        if (sb.length() > 0) sb.append(' ');
+                        sb.append(cs);
+                    }
+                }
+                if (sb.length() > 0) {
+                    sLastToastText = sb.toString();
+                    sLastToastPkg = event.getPackageName() != null ? event.getPackageName().toString() : "";
+                    sLastToastTimeMs = System.currentTimeMillis();
                 }
             }
         }
@@ -642,5 +663,70 @@ public class LockAccessibilityService extends AccessibilityService {
             try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
             return res;
         }
+    }
+
+    public static JSONObject pasteToFocusedInput() {
+        JSONObject res = new JSONObject();
+        try {
+            LockAccessibilityService service = sInstance;
+            if (service == null) return res.put("status", "error").put("message", "AccessibilityService not connected");
+            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            if (root == null) return res.put("status", "error").put("message", "No active window root");
+            AccessibilityNodeInfo target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (target == null || !target.isEditable()) target = findFirstEditable(root);
+            if (target == null) return res.put("status", "error").put("message", "No editable input field found");
+            boolean ok = target.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+            return res.put("status", ok ? "ok" : "error");
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    public static JSONObject doubleTapByQuery(String rawQuery) {
+        JSONObject res = new JSONObject();
+        try {
+            LockAccessibilityService service = sInstance;
+            if (service == null) return res.put("status", "error").put("message", "AccessibilityService not connected");
+            String q = rawQuery == null ? "" : rawQuery.trim();
+            float x = -1f, y = -1f;
+            String[] coords = q.split("\\s+");
+            if (coords.length == 2 && !q.startsWith("id:") && !q.startsWith("text:")) {
+                try {
+                    x = Float.parseFloat(coords[0]);
+                    y = Float.parseFloat(coords[1]);
+                } catch (NumberFormatException ignored) {}
+            }
+            if (x < 0f) {
+                AccessibilityNodeInfo root = service.getRootInActiveWindow();
+                if (root == null) return res.put("status", "error").put("message", "No active window root");
+                boolean byId = q.startsWith("id:");
+                String needle = byId ? q.substring(3).trim() : (q.startsWith("text:") ? q.substring(5).trim() : q);
+                AccessibilityNodeInfo match = findNode(root, needle, byId);
+                if (match == null) return res.put("status", "error").put("message", "Node not found: " + rawQuery);
+                Rect r = new Rect();
+                match.getBoundsInScreen(r);
+                x = r.centerX();
+                y = r.centerY();
+            }
+            boolean ok1 = dispatchTap(x, y);
+            try { Thread.sleep(75L); } catch (InterruptedException ignored) {}
+            boolean ok2 = dispatchTap(x, y);
+            return res.put("status", (ok1 && ok2) ? "ok" : "error").put("x", x).put("y", y);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    public static JSONObject lastToastJson() {
+        JSONObject res = new JSONObject();
+        try {
+            res.put("status", "ok")
+                .put("package", sLastToastPkg)
+                .put("text", sLastToastText)
+                .put("timeMs", sLastToastTimeMs);
+        } catch (Exception ignored) {}
+        return res;
     }
 }
