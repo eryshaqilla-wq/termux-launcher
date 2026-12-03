@@ -51,11 +51,14 @@ if remote:
 
 payload = raw_cmd.encode() + b'\n'
 targets = ['\0termux_ipc', '/var/tmp/termux_ipc.sock', '/tmp/termux_ipc.sock']
+upper_cmd = raw_cmd.strip().upper()
+long_cmds = ('WAIT_NOTIF', 'CLIP_WAIT', 'PRIV_EXEC', 'PKG_FORCE_STOP', 'NET_TOGGLE', 'SCREENSHOT')
+sock_timeout = float(os.environ.get('FUSION_IPC_TIMEOUT', '65.0' if upper_cmd.startswith(long_cmds) else '5.0'))
 resp = ''
 for target in targets:
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(2.5)
+        s.settimeout(sock_timeout)
         s.connect(target)
         s.sendall(payload)
         chunks = []
@@ -65,7 +68,7 @@ for target in targets:
                 if not data:
                     break
                 chunks.append(data)
-                if len(data) < 8192 or b'\n' in data:
+                if b'\n' in data:
                     break
             except Exception:
                 break
@@ -1478,13 +1481,17 @@ sys.exit(res.returncode)
         send_cmd "$*"
         ;;
     *)
-        if [[ "$ORIG_ACTION" == WEBVIEW_* ]] || [[ "$ORIG_ACTION" == TAB_* ]] || [[ "$ORIG_ACTION" == LAUNCHERCTL_* ]] || [[ "$ORIG_ACTION" == LEFT_CANVAS* ]]; then
-            send_cmd "$ORIG_ACTION $*"
-        else
-            echo "Aksi tidak dikenal: $ACTION"
-            echo "Pilihan yang tersedia: toast, vibrate, clip-get, clip-set, run, input, mouse-on, mouse-off, keyboard-disable (disable), keyboard-enable (enable), keyboard-hide (hide), keyboard-show (show), webview, api, x11-start, x11-stop, x11-launch, x11-audio, raw, ping"
-            echo "Untuk kontrol WebView: termux-ipc webview --help"
-            exit 1
-        fi
+        UPPER_ACT="$(echo "$ORIG_ACTION" | tr '[:lower:]-' '[:upper:]_')"
+        case "$UPPER_ACT" in
+            WEBVIEW_*|TAB_*|LAUNCHERCTL_*|LEFT_CANVAS*|SCREENSHOT|UI_*|CANVAS_SWITCH|DISPLAY_*|STATUS_GET|SYS_*|APP_*|NOTIF_*|WAIT_NOTIF|PRIV_EXEC|INTENT_OPEN|KEEP_AWAKE|KEY_EVENT|FLASHLIGHT|MEDIA_CTRL|WIFI_INFO|MEDIA_SCAN|BROADCAST|PANE_*|NET_TOGGLE|PKG_*|CLIP_WAIT|SCREEN_WAKE|LOCATION_GET|CONTACTS_SEARCH|ALARM_SET|VIBRATE_MS|CALENDAR_LIST|WALLPAPER_SET|SENSOR_LIST)
+                send_cmd "$UPPER_ACT $*"
+                ;;
+            *)
+                echo "Aksi tidak dikenal: $ACTION"
+                echo "Pilihan yang tersedia: toast, vibrate, clip-get, clip-set, run, input, mouse-on, mouse-off, keyboard-disable (disable), keyboard-enable (enable), keyboard-hide (hide), keyboard-show (show), webview, api, x11-start, x11-stop, x11-launch, x11-audio, raw, ping"
+                echo "Untuk kontrol WebView: termux-ipc webview --help"
+                exit 1
+                ;;
+        esac
         ;;
 esac

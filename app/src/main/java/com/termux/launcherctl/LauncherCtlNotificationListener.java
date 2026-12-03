@@ -75,6 +75,8 @@ public class LauncherCtlNotificationListener extends NotificationListenerService
 
     private static volatile boolean listenerConnected;
     private static volatile LauncherCtlNotificationListener activeInstance;
+    private static final Object WAIT_LOCK = new Object();
+    @Nullable private static volatile LauncherCtlNotificationEvent sLastPostedEvent;
 
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     /**
@@ -267,6 +269,7 @@ public class LauncherCtlNotificationListener extends NotificationListenerService
         persistPosted(sbn);
         mPinnedRebuild.request();
         refreshTopPaneMediaFor(sbn);
+        notifyWaiters(sbn);
     }
 
     @Override
@@ -277,6 +280,40 @@ public class LauncherCtlNotificationListener extends NotificationListenerService
         persistPosted(sbn);
         mPinnedRebuild.request();
         refreshTopPaneMediaFor(sbn);
+        notifyWaiters(sbn);
+    }
+
+    private void notifyWaiters(@Nullable StatusBarNotification sbn) {
+        if (sbn == null || sbn.getNotification() == null) return;
+        List<LauncherCtlNotificationEvent> captured = capture(sbn);
+        if (captured.isEmpty()) return;
+        synchronized (WAIT_LOCK) {
+            sLastPostedEvent = captured.get(0);
+            WAIT_LOCK.notifyAll();
+        }
+    }
+
+    @Nullable
+    public static LauncherCtlNotificationEvent waitForNextNotification(@Nullable String pkgFilter, long timeoutMs) {
+        if (activeInstance == null) return null;
+        long deadline = SystemClock.uptimeMillis() + Math.max(500L, Math.min(timeoutMs, 120000L));
+        LauncherCtlNotificationEvent baseline = sLastPostedEvent;
+        synchronized (WAIT_LOCK) {
+            while (true) {
+                LauncherCtlNotificationEvent cur = sLastPostedEvent;
+                if (cur != null && cur != baseline
+                    && (pkgFilter == null || pkgFilter.isEmpty() || pkgFilter.equals(cur.packageName))) {
+                    return cur;
+                }
+                long rem = deadline - SystemClock.uptimeMillis();
+                if (rem <= 0) return null;
+                try {
+                    WAIT_LOCK.wait(rem);
+                } catch (InterruptedException e) {
+                    return null;
+                }
+            }
+        }
     }
 
     @Override
@@ -439,7 +476,7 @@ public class LauncherCtlNotificationListener extends NotificationListenerService
      * a group summary its children already cover) is left out here too.
      */
     @Nullable
-    public static List<LauncherCtlNotificationEvent> captureActive(@NonNull Set<String> packages,
+    public static List<LauncherCtlNotificationEvent> captureActive(@Nullable Set<String> packages,
                                                                    boolean maskCodes) {
         LauncherCtlNotificationListener listener = activeInstance;
         if (listener == null) return null;
@@ -449,7 +486,7 @@ public class LauncherCtlNotificationListener extends NotificationListenerService
             if (active == null) return rows;
             for (StatusBarNotification sbn : active) {
                 if (sbn == null || sbn.getNotification() == null) continue;
-                if (!packages.contains(sbn.getPackageName())) continue;
+                if (packages != null && !packages.contains(sbn.getPackageName())) continue;
                 for (LauncherCtlNotificationEvent row : listener.capture(sbn)) {
                     rows.add(maskCodes ? row.mapText(LauncherCtlNotificationMasker::mask) : row);
                 }
@@ -459,6 +496,17 @@ public class LauncherCtlNotificationListener extends NotificationListenerService
         }
         rows.sort((a, b) -> Long.compare(b.messageTime, a.messageTime));
         return rows;
+    }
+
+    public static boolean dismissNotificationByKey(@NonNull String key) {
+        LauncherCtlNotificationListener listener = activeInstance;
+        if (listener == null || key.isEmpty()) return false;
+        try {
+            listener.cancelNotification(key);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**

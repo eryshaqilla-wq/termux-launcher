@@ -1325,6 +1325,378 @@ public class TermuxIpcServer {
                                 }
                                 outputStream.flush();
                                 continue;
+                            } else if (strTrim.equalsIgnoreCase("STATUS_GET")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.launcherStatusJson());
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("UI_DUMP")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.dumpUiHierarchyJson());
+                                continue;
+                            } else if (strTrim.startsWith("SCREENSHOT ") || strTrim.equalsIgnoreCase("SCREENSHOT")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                if (act == null) {
+                                    outputStream.write("{\"status\":\"error\",\"message\":\"TermuxActivity not available\"}\n".getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                final String outPath = strTrim.length() > 10 ? strTrim.substring(10).trim() : "/project/ss.jpg";
+                                final AtomicReference<String> jsonRef = new AtomicReference<>("{\"status\":\"error\",\"message\":\"Timeout\"}");
+                                final CountDownLatch latch = new CountDownLatch(1);
+                                act.runOnUiThread(() -> act.captureScreenshotToFile(outPath, jo -> {
+                                    jsonRef.set(jo.toString());
+                                    latch.countDown();
+                                }));
+                                try {
+                                    latch.await(3, TimeUnit.SECONDS);
+                                } catch (InterruptedException ignored) {}
+                                outputStream.write((jsonRef.get() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("CANVAS_SWITCH ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String target = strTrim.substring(14).trim();
+                                runOnUiJson(act, outputStream, () -> act.switchCanvasIpc(target));
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("DISPLAY_START")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.startDisplayIpc());
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("DISPLAY_STOP")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.stopDisplayIpc());
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("DISPLAY_STATUS")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.displayStatusJson());
+                                continue;
+                            } else if (strTrim.startsWith("TAB_READ ") || strTrim.equalsIgnoreCase("TAB_READ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                String rem = strTrim.length() > 8 ? strTrim.substring(8).trim() : "";
+                                String target = "current";
+                                int lines = 80;
+                                if (!rem.isEmpty()) {
+                                    String[] parts = rem.split("\\s+");
+                                    target = parts[0];
+                                    if (parts.length > 1) {
+                                        try { lines = Integer.parseInt(parts[1]); } catch (NumberFormatException ignored) {}
+                                    }
+                                }
+                                final String fTarget = target;
+                                final int fLines = lines;
+                                runOnUiJson(act, outputStream, () -> act.readWindowTranscriptJson(fTarget, fLines));
+                                continue;
+                            } else if (strTrim.startsWith("UI_TAP ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String target = strTrim.substring(7).trim();
+                                runOnUiJson(act, outputStream, () -> act.uiTapIpc(target));
+                                continue;
+                            } else if (strTrim.startsWith("UI_SWIPE ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                String[] p = strTrim.substring(9).trim().split("\\s+");
+                                if (p.length < 4) {
+                                    outputStream.write("{\"status\":\"error\",\"message\":\"Usage: UI_SWIPE x1 y1 x2 y2 [ms]\"}\n".getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                final float x1 = Float.parseFloat(p[0]);
+                                final float y1 = Float.parseFloat(p[1]);
+                                final float x2 = Float.parseFloat(p[2]);
+                                final float y2 = Float.parseFloat(p[3]);
+                                final long ms = p.length > 4 ? Long.parseLong(p[4]) : 220L;
+                                runOnUiJson(act, outputStream, () -> act.uiSwipeIpc(x1, y1, x2, y2, ms));
+                                continue;
+                            } else if (strTrim.startsWith("APP_LIST ") || strTrim.equalsIgnoreCase("APP_LIST")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String filter = strTrim.length() > 8 ? strTrim.substring(8).trim() : null;
+                                runOnUiJson(act, outputStream, () -> act.appListJson(filter));
+                                continue;
+                            } else if (strTrim.startsWith("APP_LAUNCH ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String query = strTrim.substring(11).trim();
+                                runOnUiJson(act, outputStream, () -> act.appLaunchIpc(query));
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("SYS_INFO")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.sysInfoJson());
+                                continue;
+                            } else if (strTrim.startsWith("SYS_CONTROL ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                String rem = strTrim.substring(12).trim();
+                                int sp = rem.indexOf(' ');
+                                final String action = sp > 0 ? rem.substring(0, sp).trim() : rem;
+                                final String val = sp > 0 ? rem.substring(sp + 1).trim() : "";
+                                runOnUiJson(act, outputStream, () -> act.sysControlIpc(action, val));
+                                continue;
+                            } else if (strTrim.startsWith("NOTIF_LIST ") || strTrim.equalsIgnoreCase("NOTIF_LIST")) {
+                                String pkgFilter = strTrim.length() > 10 ? strTrim.substring(10).trim() : "";
+                                java.util.Set<String> pkgs = pkgFilter.isEmpty()
+                                    ? null : java.util.Collections.singleton(pkgFilter);
+                                java.util.List<com.termux.launcherctl.LauncherCtlNotificationEvent> events =
+                                    com.termux.launcherctl.LauncherCtlNotificationListener.captureActive(pkgs, false);
+                                JSONObject res = new JSONObject();
+                                if (events == null) {
+                                    res.put("status", "error").put("message", "NotificationListener not connected");
+                                } else {
+                                    JSONArray arr = new JSONArray();
+                                    for (com.termux.launcherctl.LauncherCtlNotificationEvent ev : events) {
+                                        JSONObject no = new JSONObject();
+                                        no.put("key", ev.key);
+                                        no.put("package", ev.packageName);
+                                        if (ev.appLabel != null) no.put("app", ev.appLabel);
+                                        if (ev.title != null) no.put("title", ev.title);
+                                        if (ev.sender != null) no.put("sender", ev.sender);
+                                        if (ev.text != null) no.put("text", ev.text);
+                                        no.put("time", ev.messageTime);
+                                        arr.put(no);
+                                    }
+                                    res.put("status", "ok").put("count", arr.length()).put("notifications", arr);
+                                }
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("NOTIF_DISMISS ")) {
+                                String key = strTrim.substring(14).trim();
+                                boolean ok = com.termux.launcherctl.LauncherCtlNotificationListener.dismissNotificationByKey(key);
+                                JSONObject res = new JSONObject().put("status", ok ? "ok" : "error");
+                                if (!ok) res.put("message", "Dismiss failed or listener disconnected");
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("PRIV_EXEC ")) {
+                                String cmd = strTrim.substring(10).trim();
+                                outputStream.write((runPrivilegedCommandJson(cmd).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("UI_CLICK_NODE ")) {
+                                String query = strTrim.substring(14).trim();
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService.clickNodeByQuery(query).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("UI_TYPE ")) {
+                                String payload = strTrim.substring(8);
+                                int sep = payload.indexOf('|');
+                                String target = sep > 0 ? payload.substring(0, sep).trim() : null;
+                                String text = sep > 0 ? payload.substring(sep + 1) : payload;
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService.inputTextGlobal(text, target).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("FLASHLIGHT ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                String arg = strTrim.substring(11).trim();
+                                final boolean on = "on".equalsIgnoreCase(arg) || "true".equalsIgnoreCase(arg) || "1".equals(arg);
+                                runOnUiJson(act, outputStream, () -> act.flashlightIpc(on));
+                                continue;
+                            } else if (strTrim.startsWith("MEDIA_CTRL ") || strTrim.equalsIgnoreCase("MEDIA_CTRL")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String action = strTrim.length() > 10 ? strTrim.substring(10).trim() : "toggle";
+                                runOnUiJson(act, outputStream, () -> act.mediaControlIpc(action));
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("WIFI_INFO")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.wifiInfoJson());
+                                continue;
+                            } else if (strTrim.startsWith("MEDIA_SCAN ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String path = strTrim.substring(11).trim();
+                                runOnUiJson(act, outputStream, () -> act.mediaScanIpc(path));
+                                continue;
+                            } else if (strTrim.startsWith("BROADCAST ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                String rem = strTrim.substring(10).trim();
+                                int sp = rem.indexOf(' ');
+                                final String action = sp > 0 ? rem.substring(0, sp).trim() : rem;
+                                final String pkg = sp > 0 ? rem.substring(sp + 1).trim() : null;
+                                runOnUiJson(act, outputStream, () -> act.broadcastIpc(action, pkg));
+                                continue;
+                            } else if (strTrim.startsWith("PANE_SPLIT ") || strTrim.equalsIgnoreCase("PANE_SPLIT")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String dir = strTrim.length() > 10 ? strTrim.substring(10).trim() : "auto";
+                                runOnUiJson(act, outputStream, () -> act.paneSplitIpc(dir));
+                                continue;
+                            } else if (strTrim.startsWith("NET_TOGGLE ")) {
+                                String[] p = strTrim.substring(11).trim().toLowerCase(java.util.Locale.ROOT).split("\\s+");
+                                if (p.length < 2 || (!"wifi".equals(p[0]) && !"data".equals(p[0]) && !"bt".equals(p[0]))) {
+                                    outputStream.write("{\"status\":\"error\",\"message\":\"Usage: NET_TOGGLE <wifi|data|bt> <on|off>\"}\n".getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                boolean on = "on".equals(p[1]) || "true".equals(p[1]) || "1".equals(p[1]);
+                                String svcName = "bt".equals(p[0]) ? "bluetooth" : p[0];
+                                String cmd = "svc " + svcName + " " + (on ? "enable" : "disable");
+                                outputStream.write((runPrivilegedCommandJson(cmd).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("PKG_FORCE_STOP ")) {
+                                String pkg = strTrim.substring(15).trim();
+                                outputStream.write((runPrivilegedCommandJson("am force-stop " + pkg).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("CLIP_WAIT ") || strTrim.equalsIgnoreCase("CLIP_WAIT")) {
+                                long timeoutMs = 15000L;
+                                if (strTrim.length() > 9) {
+                                    try { timeoutMs = Math.max(500L, Math.min(Long.parseLong(strTrim.substring(9).trim()), 60000L)); } catch (NumberFormatException ignored) {}
+                                }
+                                String initial = getClipboard();
+                                long deadline = android.os.SystemClock.uptimeMillis() + timeoutMs;
+                                String next = initial;
+                                while (android.os.SystemClock.uptimeMillis() < deadline) {
+                                    try { Thread.sleep(150L); } catch (InterruptedException ignored) { break; }
+                                    next = getClipboard();
+                                    if (!next.equals(initial) && !next.isEmpty()) break;
+                                }
+                                JSONObject res = new JSONObject();
+                                if (!next.equals(initial) && !next.isEmpty()) {
+                                    res.put("status", "ok").put("text", next);
+                                } else {
+                                    res.put("status", "timeout").put("text", next);
+                                }
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("UI_DUMP_GLOBAL")) {
+                                JSONObject res = com.termux.app.launcher.LockAccessibilityService.dumpActiveWindowJson();
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("WAIT_NOTIF ") || strTrim.equalsIgnoreCase("WAIT_NOTIF")) {
+                                String rem = strTrim.length() > 10 ? strTrim.substring(10).trim() : "";
+                                String pkgFilter = null;
+                                long timeoutMs = 30000L;
+                                if (!rem.isEmpty()) {
+                                    String[] parts = rem.split("\\s+");
+                                    if (parts.length == 1) {
+                                        try {
+                                            timeoutMs = Long.parseLong(parts[0]);
+                                        } catch (NumberFormatException ignored) {
+                                            pkgFilter = parts[0];
+                                        }
+                                    } else {
+                                        pkgFilter = "*".equals(parts[0]) ? null : parts[0];
+                                        try { timeoutMs = Long.parseLong(parts[1]); } catch (NumberFormatException ignored) {}
+                                    }
+                                }
+                                com.termux.launcherctl.LauncherCtlNotificationEvent ev =
+                                    com.termux.launcherctl.LauncherCtlNotificationListener.waitForNextNotification(pkgFilter, timeoutMs);
+                                JSONObject res = new JSONObject();
+                                if (ev == null) {
+                                    res.put("status", "timeout").put("message", "No matching notification or listener disconnected");
+                                } else {
+                                    res.put("status", "ok")
+                                        .put("key", ev.key)
+                                        .put("package", ev.packageName);
+                                    if (ev.appLabel != null) res.put("app", ev.appLabel);
+                                    if (ev.title != null) res.put("title", ev.title);
+                                    if (ev.sender != null) res.put("sender", ev.sender);
+                                    if (ev.text != null) res.put("text", ev.text);
+                                    res.put("time", ev.messageTime);
+                                }
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("INTENT_OPEN ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                String rem = strTrim.substring(12).trim();
+                                int sp = rem.indexOf(' ');
+                                final String target = sp > 0 ? rem.substring(0, sp).trim() : rem;
+                                final String pkg = sp > 0 ? rem.substring(sp + 1).trim() : null;
+                                runOnUiJson(act, outputStream, () -> act.intentOpenIpc(target, pkg));
+                                continue;
+                            } else if (strTrim.startsWith("KEEP_AWAKE ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                String arg = strTrim.substring(11).trim();
+                                final boolean on = "on".equalsIgnoreCase(arg) || "true".equalsIgnoreCase(arg) || "1".equals(arg);
+                                runOnUiJson(act, outputStream, () -> act.keepAwakeIpc(on));
+                                continue;
+                            } else if (strTrim.startsWith("KEY_EVENT ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String keyArg = strTrim.substring(10).trim();
+                                runOnUiJson(act, outputStream, () -> act.keyEventIpc(keyArg));
+                                continue;
+                            } else if (strTrim.startsWith("UI_FIND ")) {
+                                String query = strTrim.substring(8).trim();
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService.findNodesJson(query).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("UI_SCROLL ") || strTrim.equalsIgnoreCase("UI_SCROLL")) {
+                                String dir = strTrim.length() > 9 ? strTrim.substring(9).trim() : "down";
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService.scrollActiveWindow(dir).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("SCREEN_WAKE")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.screenWakeIpc());
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("LOCATION_GET")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.locationGetJson());
+                                continue;
+                            } else if (strTrim.startsWith("CONTACTS_SEARCH ") || strTrim.equalsIgnoreCase("CONTACTS_SEARCH")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String q = strTrim.length() > 15 ? strTrim.substring(15).trim() : "";
+                                runOnUiJson(act, outputStream, () -> act.contactsSearchJson(q));
+                                continue;
+                            } else if (strTrim.startsWith("ALARM_SET ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                String rem = strTrim.substring(10).trim();
+                                String[] p = rem.split("\\s+", 2);
+                                String[] hm = p[0].split(":");
+                                if (hm.length < 2) {
+                                    outputStream.write("{\"status\":\"error\",\"message\":\"Usage: ALARM_SET HH:MM [label]\"}\n".getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                final int h = Integer.parseInt(hm[0]);
+                                final int m = Integer.parseInt(hm[1]);
+                                final String lbl = p.length > 1 ? p[1] : null;
+                                runOnUiJson(act, outputStream, () -> act.alarmSetIpc(h, m, lbl));
+                                continue;
+                            } else if (strTrim.startsWith("VIBRATE_MS ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final long ms = Long.parseLong(strTrim.substring(11).trim());
+                                runOnUiJson(act, outputStream, () -> act.vibrateMsIpc(ms));
+                                continue;
+                            } else if (strTrim.startsWith("PANE_FOCUS ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String dir = strTrim.substring(11).trim();
+                                runOnUiJson(act, outputStream, () -> act.paneFocusIpc(dir));
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("PANE_CLOSE")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.paneCloseIpc());
+                                continue;
+                            } else if (strTrim.startsWith("CALENDAR_LIST ") || strTrim.equalsIgnoreCase("CALENDAR_LIST")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                int days = 7;
+                                if (strTrim.length() > 13) {
+                                    try { days = Integer.parseInt(strTrim.substring(13).trim()); } catch (NumberFormatException ignored) {}
+                                }
+                                final int fDays = days;
+                                runOnUiJson(act, outputStream, () -> act.calendarListJson(fDays));
+                                continue;
+                            } else if (strTrim.startsWith("WALLPAPER_SET ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String path = strTrim.substring(14).trim();
+                                runOnUiJson(act, outputStream, () -> act.wallpaperSetIpc(path));
+                                continue;
+                            } else if (strTrim.startsWith("APP_USAGE ") || strTrim.equalsIgnoreCase("APP_USAGE")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                int hours = 24;
+                                if (strTrim.length() > 9) {
+                                    try { hours = Integer.parseInt(strTrim.substring(9).trim()); } catch (NumberFormatException ignored) {}
+                                }
+                                final int fHours = hours;
+                                runOnUiJson(act, outputStream, () -> act.appUsageJson(fHours));
+                                continue;
+                            } else if (strTrim.startsWith("PKG_INFO ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                final String pkg = strTrim.substring(9).trim();
+                                runOnUiJson(act, outputStream, () -> act.pkgInfoJson(pkg));
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("SENSOR_LIST")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.sensorListJson());
+                                continue;
                             } else if ((strTrim.equalsIgnoreCase("KEYBOARD_SHOW") || strTrim.equalsIgnoreCase("SHOW")) && (activity = TermuxIpcServer.getActivity()) != null) {
                                 activity.runOnUiThread(new KeyboardRunnable(activity, 3));
                             } else {
@@ -1338,6 +1710,53 @@ public class TermuxIpcServer {
         } catch (Throwable t) {
             return "ERROR: " + t.getMessage() + "\n";
         }
+    }
+
+    private static JSONObject runPrivilegedCommandJson(String cmd) {
+        JSONObject res = new JSONObject();
+        try {
+            com.termux.privileged.PrivilegedBackendManager pbm =
+                com.termux.privileged.PrivilegedBackendManager.getInstance();
+            com.termux.privileged.PrivilegedBackend backend = pbm.getBackend();
+            if (backend == null || !pbm.isPrivilegedAvailable()) {
+                return res.put("status", "error").put("message", "Privileged backend not available");
+            }
+            String out = backend.executeCommand(cmd).get(10, TimeUnit.SECONDS);
+            return res.put("status", "ok")
+                .put("backend", pbm.getBackendType().name())
+                .put("output", out != null ? out : "");
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    private static void runOnUiJson(TermuxActivity act, OutputStream out,
+                                      java.util.function.Supplier<JSONObject> action) throws java.io.IOException {
+        if (act == null) {
+            out.write("{\"status\":\"error\",\"message\":\"TermuxActivity not available\"}\n".getBytes());
+            out.flush();
+            return;
+        }
+        final AtomicReference<String> jsonRef = new AtomicReference<>("{\"status\":\"error\",\"message\":\"Timeout\"}");
+        final CountDownLatch latch = new CountDownLatch(1);
+        act.runOnUiThread(() -> {
+            try {
+                JSONObject jo = action.get();
+                jsonRef.set(jo != null ? jo.toString() : "{\"status\":\"error\",\"message\":\"Null result\"}");
+            } catch (Exception e) {
+                try {
+                    jsonRef.set(new JSONObject().put("status", "error").put("message", String.valueOf(e.getMessage())).toString());
+                } catch (Exception ignored) {}
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(2, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {}
+        out.write((jsonRef.get() + "\n").getBytes());
+        out.flush();
     }
 
     public static TermuxActivity getActivity() {

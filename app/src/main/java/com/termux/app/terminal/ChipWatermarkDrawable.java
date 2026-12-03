@@ -33,7 +33,7 @@ import com.termux.app.statusbar.WindowActivityRing;
  *
  * <p>All geometry comes from {@link ChipWatermarkGeometry}; this class is the paint.
  */
-final class ChipWatermarkDrawable extends Drawable {
+public final class ChipWatermarkDrawable extends Drawable {
 
     /**
      * Which mark, if any, the chip wears: this window wants the user, has just finished, or has
@@ -97,7 +97,7 @@ final class ChipWatermarkDrawable extends Drawable {
      */
     private float mPathLengthPx = -1f;
 
-    ChipWatermarkDrawable(float density) {
+    public ChipWatermarkDrawable(float density) {
         mDensity = density;
         mFillPaint.setStyle(Paint.Style.FILL);
         mStrokePaint.setStyle(Paint.Style.STROKE);
@@ -109,7 +109,7 @@ final class ChipWatermarkDrawable extends Drawable {
     }
 
     /** The chip's own shape and colours; the selected chip's fill is the strip's, drawn beneath. */
-    void setSurface(float cornerRadiusPx, float strokePx, int fillColor, int strokeColor) {
+    public void setSurface(float cornerRadiusPx, float strokePx, int fillColor, int strokeColor) {
         if (mCornerRadiusPx == cornerRadiusPx && mStrokePx == strokePx && mFillColor == fillColor
             && mStrokeColor == strokeColor) return;
         mCornerRadiusPx = Math.max(0f, cornerRadiusPx);
@@ -122,7 +122,7 @@ final class ChipWatermarkDrawable extends Drawable {
     }
 
     /** The process glyph and the face that has it, or null for a chip with nothing to watermark. */
-    void setGlyph(@Nullable String glyph, @Nullable Typeface face) {
+    public void setGlyph(@Nullable String glyph, @Nullable Typeface face) {
         if (equal(mGlyph, glyph) && mGlyphFace == face) return;
         mGlyph = glyph;
         mGlyphFace = face;
@@ -143,14 +143,14 @@ final class ChipWatermarkDrawable extends Drawable {
      * The colour the glyph — or the window's icon silhouette — is printed in: the place accent,
      * not the title's colour. Only its alpha moves with the selection.
      */
-    void setGlyphColor(int color) {
+    public void setGlyphColor(int color) {
         if (mGlyphColor == color) return;
         mGlyphColor = color;
         invalidateSelf();
     }
 
     /** 0 while the chip is unselected, 1 when it is, and the way between during a selection slide. */
-    void setSelection(float selection) {
+    public void setSelection(float selection) {
         float clamped = selection < 0f ? 0f : selection > 1f ? 1f : selection;
         if (mSelection == clamped) return;
         mSelection = clamped;
@@ -189,7 +189,7 @@ final class ChipWatermarkDrawable extends Drawable {
         invalidateSelf();
     }
 
-    void setRtl(boolean rtl) {
+    public void setRtl(boolean rtl) {
         if (mRtl == rtl) return;
         mRtl = rtl;
         rebuildOutline();

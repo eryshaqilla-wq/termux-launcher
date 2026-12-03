@@ -571,6 +571,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private static final long WINDOW_LABEL_POLL_MS = 2000L;
     /** Trailing CPU/RAM/weather widgets, their data controllers, and the shared detail card host. */
     @Nullable private com.termux.app.statusbar.SystemStatsController mStatsController;
+    @Nullable private com.termux.app.statusbar.SystemStatsController.Stats mLastStatsSnapshot;
     @Nullable private com.termux.app.statusbar.AiIndicatorController mAiIndicatorController;
     @Nullable private com.termux.app.launcher.widget.builtin.BatterySource mBatterySource;
     @Nullable private com.termux.app.launcher.widget.builtin.BatterySource.Listener mBatteryListener;
@@ -23046,12 +23047,33 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             btn.setTextColor(btnInk);
             btn.setGravity(android.view.Gravity.CENTER);
 
-            android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-            gd.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-            gd.setCornerRadius(cornerRadius);
-            gd.setColor(btnBg);
-            gd.setStroke(strokeWidth, btnStroke);
-            btn.setBackground(gd);
+            int padH = Math.round(dpToPx(3.5f));
+            if (i == 0) {
+                com.termux.app.terminal.ChipWatermarkDrawable chip =
+                    new com.termux.app.terminal.ChipWatermarkDrawable(getResources().getDisplayMetrics().density);
+                chip.setSurface(cornerRadius, strokeWidth, btnBg, btnStroke);
+                chip.setRtl(btn.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+                android.graphics.Typeface symFace = com.termux.shared.termux.font.NerdFontSpans.typeface(this);
+                if (symFace == null) symFace = terminalFont;
+                chip.setGlyph("\uf015", symFace);
+                chip.setGlyphColor(accent);
+                chip.setSelection(0f);
+                btn.setBackground(chip);
+                btn.setShadowLayer(
+                    dpToPx(com.termux.app.terminal.ChipWatermarkGeometry.TITLE_HALO_DP),
+                    0f, 0f,
+                    com.termux.app.terminal.ChipWatermarkGeometry.haloColor(btnBg));
+                int padStart = padH + Math.round(dpToPx(com.termux.app.terminal.ChipWatermarkGeometry.TITLE_NUDGE_DP));
+                btn.setPaddingRelative(padStart, 0, padH, 0);
+            } else {
+                android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+                gd.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+                gd.setCornerRadius(cornerRadius);
+                gd.setColor(btnBg);
+                gd.setStroke(strokeWidth, btnStroke);
+                btn.setBackground(gd);
+                btn.setPadding(padH, 0, padH, 0);
+            }
 
             setupQuickKeyTouchListener(btn, key,
                 () -> executeLeftCanvasQuickKey(key),
@@ -23059,8 +23081,6 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 () -> openLeftCanvasQuickKeyEditor(keyIndex, keys, cluster));
 
             btn.setMinWidth(btnSquareW);
-            int padH = Math.round(dpToPx(3.5f));
-            btn.setPadding(padH, 0, padH, 0);
 
             LinearLayout.LayoutParams lp = vertical
                 ? new LinearLayout.LayoutParams(btnSquareW, btnHeight)
@@ -25926,11 +25946,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                             rootLabel = "PRoot Distro";
                         }
                     }
-                    items.add(new com.termux.app.terminal.TerminalWindowBar.WindowItem(rootLabel, rootLabel)
+                    String itemLabel = rootIcon == null ? displayRuntimeGlyph() + " " + rootLabel : rootLabel;
+                    items.add(new com.termux.app.terminal.TerminalWindowBar.WindowItem(itemLabel, rootLabel)
                         .withIcon(rootIcon));
                 }
             } else {
-                items.add(new com.termux.app.terminal.TerminalWindowBar.WindowItem("Mulai Desktop", "Mulai Desktop")
+                items.add(new com.termux.app.terminal.TerminalWindowBar.WindowItem(
+                    displayRuntimeGlyph() + " Mulai Desktop", "Mulai Desktop")
                     .withClosable(false));
             }
             // The display's apps, front one selected; the terminal's marks (busy, attention,
@@ -26867,6 +26889,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
      * view is touched at all.
      */
     private void onStatsUpdated(@NonNull com.termux.app.statusbar.SystemStatsController.Stats stats) {
+        mLastStatsSnapshot = stats;
         long nowMs = android.os.SystemClock.uptimeMillis();
         com.termux.app.statusbar.StatusBarWidgetView cpu = findViewById(R.id.terminal_status_widget_cpu);
         com.termux.app.statusbar.StatusBarWidgetView ram = findViewById(R.id.terminal_status_widget_ram);
@@ -27843,6 +27866,1258 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     public int getWindowIndexOf(@Nullable com.termux.app.terminal.TerminalPaneController.Window w) {
         if (mCurrentWSession == null || w == null) return -1;
         return mCurrentWSession.windows.indexOf(w);
+    }
+
+    /** IPC Helper: Resolves a terminal window by name, id, index, or "current". */
+    @Nullable
+    private com.termux.app.terminal.TerminalPaneController.Window resolveWindowByTarget(@Nullable String target) {
+        if (mPaneController == null || mCurrentWSession == null || mCurrentWSession.windows.isEmpty()) {
+            return null;
+        }
+        String t = target == null ? "" : target.trim();
+        if (t.isEmpty() || t.equalsIgnoreCase("current") || t.equalsIgnoreCase("active")) {
+            return mCurrentWSession.currentWindow();
+        }
+        for (com.termux.app.terminal.TerminalPaneController.Window w : mCurrentWSession.windows) {
+            if (w.name != null && w.name.equals(t)) return w;
+        }
+        for (com.termux.app.terminal.TerminalPaneController.Window w : mCurrentWSession.windows) {
+            if (w.name != null && w.name.equalsIgnoreCase(t)) return w;
+        }
+        try {
+            long id = Long.parseLong(t);
+            for (com.termux.app.terminal.TerminalPaneController.Window w : mCurrentWSession.windows) {
+                if (w.id == id) return w;
+            }
+        } catch (NumberFormatException ignored) {}
+        try {
+            String numStr = t.startsWith("#") ? t.substring(1) : t;
+            int idx = Integer.parseInt(numStr);
+            if (idx >= 0 && idx < mCurrentWSession.windows.size()) {
+                return mCurrentWSession.windows.get(idx);
+            }
+        } catch (NumberFormatException ignored) {}
+        return null;
+    }
+
+    /** IPC Helper: Reads the last N lines of transcript text from a terminal tab. */
+    @NonNull
+    org.json.JSONObject readWindowTranscriptJson(@Nullable String target, int maxLines) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            com.termux.app.terminal.TerminalPaneController.Window w = resolveWindowByTarget(target);
+            if (w == null) {
+                res.put("status", "error");
+                res.put("message", "Window not found");
+                return res;
+            }
+            TerminalSession session = mPaneController.windowActiveSession(w);
+            if (session == null || session.getEmulator() == null) {
+                res.put("status", "error");
+                res.put("message", "Session or emulator not available");
+                return res;
+            }
+            String raw = session.getEmulator().getScreen().getTranscriptTextWithoutJoinedLines();
+            if (raw == null) raw = "";
+            String[] allLines = raw.split("\n", -1);
+            int limit = Math.max(1, Math.min(maxLines, 500));
+            int start = Math.max(0, allLines.length - limit);
+            StringBuilder sb = new StringBuilder();
+            for (int i = start; i < allLines.length; i++) {
+                if (i > start) sb.append('\n');
+                sb.append(allLines[i]);
+            }
+            res.put("status", "ok");
+            res.put("id", w.id);
+            res.put("index", getWindowIndexOf(w));
+            res.put("name", w.name != null ? w.name : "");
+            res.put("lines", allLines.length - start);
+            res.put("text", sb.toString());
+        } catch (Exception e) {
+            try {
+                res.put("status", "error");
+                res.put("message", String.valueOf(e.getMessage()));
+            } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Switches the active canvas wall page (left/widgets, center/terminal, right/display). */
+    @NonNull
+    org.json.JSONObject switchCanvasIpc(@NonNull String target) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            if (mPaneWallController == null) {
+                res.put("status", "error");
+                res.put("message", "PaneWallController not available");
+                return res;
+            }
+            String norm = target.trim().toLowerCase(java.util.Locale.ROOT);
+            com.termux.app.wall.PaneWallPage page;
+            if ("left".equals(norm) || "widgets".equals(norm) || "kiri".equals(norm) || "home".equals(norm)) {
+                page = com.termux.app.wall.PaneWallPage.WIDGETS;
+            } else if ("right".equals(norm) || "display".equals(norm) || "kanan".equals(norm) || "x11".equals(norm)) {
+                page = com.termux.app.wall.PaneWallPage.DISPLAY;
+            } else if ("center".equals(norm) || "terminal".equals(norm) || "tengah".equals(norm)) {
+                page = com.termux.app.wall.PaneWallPage.TERMINAL;
+            } else {
+                boolean ok = mPaneWallController.goTo(norm);
+                res.put("status", ok ? "ok" : "error");
+                res.put("canvas", currentWallPage().name());
+                if (!ok) res.put("message", "Unknown canvas: " + target);
+                return res;
+            }
+            boolean ok = mPaneWallController.goTo(page, true);
+            res.put("status", ok ? "ok" : "error");
+            res.put("canvas", page.name());
+            if (!ok) res.put("message", "Canvas page not attached: " + page.name());
+        } catch (Exception e) {
+            try {
+                res.put("status", "error");
+                res.put("message", String.valueOf(e.getMessage()));
+            } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Starts the embedded X11 display if not already running. */
+    @NonNull
+    org.json.JSONObject startDisplayIpc() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            if (!isEmbeddedDisplayRunning()) {
+                startEmbeddedDisplay();
+            }
+            res.put("status", "ok");
+            res.put("running", isEmbeddedDisplayRunning());
+        } catch (Exception e) {
+            try {
+                res.put("status", "error");
+                res.put("message", String.valueOf(e.getMessage()));
+            } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Stops the embedded X11 display if running. */
+    @NonNull
+    org.json.JSONObject stopDisplayIpc() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            if (isEmbeddedDisplayRunning()) {
+                stopEmbeddedDisplay();
+            }
+            res.put("status", "ok");
+            res.put("running", isEmbeddedDisplayRunning());
+        } catch (Exception e) {
+            try {
+                res.put("status", "error");
+                res.put("message", String.valueOf(e.getMessage()));
+            } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Returns X11 display state and open windows. */
+    @NonNull
+    org.json.JSONObject displayStatusJson() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            res.put("status", "ok");
+            res.put("running", isEmbeddedDisplayRunning());
+            res.put("standaloneApp", mActiveStandaloneAppName != null ? mActiveStandaloneAppName : "");
+            res.put("activeWindow", mDisplayActiveWindow);
+            org.json.JSONArray wins = new org.json.JSONArray();
+            for (int i = 0; i < mDisplayWindows.size(); i++) {
+                com.termux.app.x11.X11WindowList.Window w = mDisplayWindows.get(i);
+                org.json.JSONObject wo = new org.json.JSONObject();
+                wo.put("index", i);
+                wo.put("id", w.id);
+                wo.put("label", w.label);
+                wo.put("wmClass", w.wmClass);
+                wins.put(wo);
+            }
+            res.put("windows", wins);
+        } catch (Exception ignored) {}
+        return res;
+    }
+
+    /** IPC Helper: Returns compact launcher telemetry (canvas, status bar, tabs, display, stats). */
+    @NonNull
+    org.json.JSONObject launcherStatusJson() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            res.put("status", "ok");
+            res.put("canvas", currentWallPage().name());
+            res.put("statusBarCompact", isStatusBarCompact());
+            res.put("statusBarVertical", isStatusBarVertical());
+            res.put("displayRunning", isEmbeddedDisplayRunning());
+            res.put("tabCount", mCurrentWSession != null ? mCurrentWSession.windows.size() : 0);
+            res.put("activeTabIndex", mCurrentWSession != null ? mCurrentWSession.current : -1);
+            com.termux.app.terminal.TerminalPaneController.Window active =
+                mCurrentWSession != null ? mCurrentWSession.currentWindow() : null;
+            res.put("activeTabName", active != null && active.name != null ? active.name : "");
+            if (mLastStatsSnapshot != null) {
+                res.put("cpuPercent", mLastStatsSnapshot.cpuPercent);
+                res.put("memUsedKb", mLastStatsSnapshot.memUsedKb);
+                res.put("memTotalKb", mLastStatsSnapshot.memTotalKb);
+                res.put("memAvailKb", mLastStatsSnapshot.memAvailKb);
+            }
+        } catch (Exception ignored) {}
+        return res;
+    }
+
+    /** IPC Helper: Captures the Activity window to an image file via PixelCopy (or View draw fallback). */
+    void captureScreenshotToFile(@NonNull String path,
+                                 @NonNull java.util.function.Consumer<org.json.JSONObject> callback) {
+        org.json.JSONObject errRes = new org.json.JSONObject();
+        android.view.Window win = getWindow();
+        if (win == null || win.getDecorView() == null) {
+            try { errRes.put("status", "error").put("message", "Window not available"); } catch (Exception ignored) {}
+            callback.accept(errRes);
+            return;
+        }
+        android.view.View decor = win.getDecorView();
+        int w = decor.getWidth();
+        int h = decor.getHeight();
+        if (w <= 0 || h <= 0) {
+            try { errRes.put("status", "error").put("message", "Window not laid out"); } catch (Exception ignored) {}
+            callback.accept(errRes);
+            return;
+        }
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+            w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        java.util.function.Consumer<Boolean> saveBitmap = success -> {
+            org.json.JSONObject res = new org.json.JSONObject();
+            if (!success) {
+                bmp.recycle();
+                try { res.put("status", "error").put("message", "PixelCopy failed"); } catch (Exception ignored) {}
+                callback.accept(res);
+                return;
+            }
+            try {
+                java.io.File outFile = new java.io.File(path);
+                java.io.File parent = outFile.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                String lower = path.toLowerCase(java.util.Locale.ROOT);
+                android.graphics.Bitmap.CompressFormat fmt =
+                    (lower.endsWith(".jpg") || lower.endsWith(".jpeg"))
+                        ? android.graphics.Bitmap.CompressFormat.JPEG
+                        : android.graphics.Bitmap.CompressFormat.PNG;
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+                    bmp.compress(fmt, 92, fos);
+                }
+                res.put("status", "ok");
+                res.put("path", outFile.getAbsolutePath());
+                res.put("width", w);
+                res.put("height", h);
+            } catch (Exception e) {
+                try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            } finally {
+                bmp.recycle();
+            }
+            callback.accept(res);
+        };
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            android.view.PixelCopy.request(win, bmp,
+                copyResult -> saveBitmap.accept(copyResult == android.view.PixelCopy.SUCCESS),
+                new Handler(Looper.getMainLooper()));
+        } else {
+            android.graphics.Canvas c = new android.graphics.Canvas(bmp);
+            decor.draw(c);
+            saveBitmap.accept(true);
+        }
+    }
+
+    /** IPC Helper: Dumps the visible UI view hierarchy as JSON for inspection. */
+    @NonNull
+    org.json.JSONObject dumpUiHierarchyJson() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.view.Window win = getWindow();
+            android.view.View decor = win != null ? win.getDecorView() : null;
+            if (decor == null) {
+                res.put("status", "error").put("message", "DecorView not available");
+                return res;
+            }
+            int[] counter = new int[]{0};
+            res.put("status", "ok");
+            res.put("root", dumpViewNode(decor, 0, counter));
+            res.put("nodeCount", counter[0]);
+        } catch (Exception e) {
+            try {
+                res.put("status", "error");
+                res.put("message", String.valueOf(e.getMessage()));
+            } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    @NonNull
+    private org.json.JSONObject dumpViewNode(@NonNull View v, int depth, @NonNull int[] counter) throws Exception {
+        counter[0]++;
+        org.json.JSONObject node = new org.json.JSONObject();
+        node.put("class", v.getClass().getSimpleName());
+        if (v.getId() != View.NO_ID) {
+            try {
+                node.put("id", getResources().getResourceEntryName(v.getId()));
+            } catch (Exception ignored) {
+                node.put("id", v.getId());
+            }
+        }
+        int vis = v.getVisibility();
+        node.put("vis", vis == View.VISIBLE ? "V" : (vis == View.INVISIBLE ? "I" : "G"));
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        org.json.JSONArray bounds = new org.json.JSONArray();
+        bounds.put(loc[0]).put(loc[1]).put(loc[0] + v.getWidth()).put(loc[1] + v.getHeight());
+        node.put("bounds", bounds);
+        if (v instanceof android.widget.TextView) {
+            CharSequence txt = ((android.widget.TextView) v).getText();
+            if (txt != null && txt.length() > 0) {
+                String s = txt.toString();
+                node.put("text", s.length() > 120 ? s.substring(0, 120) : s);
+            }
+        }
+        CharSequence desc = v.getContentDescription();
+        if (desc != null && desc.length() > 0) {
+            node.put("desc", desc.toString());
+        }
+        if (v.isClickable()) node.put("clickable", true);
+        if (v instanceof ViewGroup && depth < 14 && counter[0] < 400 && vis != View.GONE) {
+            ViewGroup vg = (ViewGroup) v;
+            org.json.JSONArray children = new org.json.JSONArray();
+            for (int i = 0; i < vg.getChildCount() && counter[0] < 400; i++) {
+                View child = vg.getChildAt(i);
+                if (child != null && child.getVisibility() != View.GONE) {
+                    children.put(dumpViewNode(child, depth + 1, counter));
+                }
+            }
+            if (children.length() > 0) node.put("children", children);
+        }
+        return node;
+    }
+
+    /** IPC Helper: Taps a UI element by screen coordinates ("x y"), "id:<name>", or "text:<str>". */
+    @NonNull
+    org.json.JSONObject uiTapIpc(@NonNull String target) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            String t = target.trim();
+            if (t.startsWith("id:") || t.startsWith("text:")) {
+                android.view.Window win = getWindow();
+                View decor = win != null ? win.getDecorView() : null;
+                if (decor == null) {
+                    res.put("status", "error").put("message", "DecorView not available");
+                    return res;
+                }
+                boolean byId = t.startsWith("id:");
+                String query = t.substring(byId ? 3 : 5).trim();
+                View found = findViewForIpc(decor, query, byId);
+                if (found == null) {
+                    res.put("status", "error").put("message", "View not found: " + t);
+                    return res;
+                }
+                if (found.isClickable() && found.performClick()) {
+                    res.put("status", "ok").put("method", "performClick").put("target", t);
+                    return res;
+                }
+                int[] loc = new int[2];
+                found.getLocationOnScreen(loc);
+                float cx = loc[0] + found.getWidth() / 2f;
+                float cy = loc[1] + found.getHeight() / 2f;
+                return dispatchTouchTap(cx, cy, t);
+            }
+            String[] parts = t.split("\\s+");
+            if (parts.length < 2) {
+                res.put("status", "error").put("message", "Usage: UI_TAP <x y | id:name | text:str>");
+                return res;
+            }
+            float x = Float.parseFloat(parts[0]);
+            float y = Float.parseFloat(parts[1]);
+            return dispatchTouchTap(x, y, t);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    @NonNull
+    private org.json.JSONObject dispatchTouchTap(float x, float y, @NonNull String target) throws Exception {
+        org.json.JSONObject res = new org.json.JSONObject();
+        if (com.termux.app.launcher.LockAccessibilityService.dispatchTap(x, y)) {
+            res.put("status", "ok").put("method", "accessibility").put("x", x).put("y", y);
+            return res;
+        }
+        android.view.Window win = getWindow();
+        View decor = win != null ? win.getDecorView() : null;
+        if (decor == null) {
+            res.put("status", "error").put("message", "Window not available");
+            return res;
+        }
+        int[] winLoc = new int[2];
+        decor.getLocationOnScreen(winLoc);
+        float lx = x - winLoc[0];
+        float ly = y - winLoc[1];
+        long down = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent evDown = android.view.MotionEvent.obtain(
+            down, down, android.view.MotionEvent.ACTION_DOWN, lx, ly, 0);
+        android.view.MotionEvent evUp = android.view.MotionEvent.obtain(
+            down, down + 45L, android.view.MotionEvent.ACTION_UP, lx, ly, 0);
+        decor.dispatchTouchEvent(evDown);
+        decor.dispatchTouchEvent(evUp);
+        evDown.recycle();
+        evUp.recycle();
+        res.put("status", "ok").put("method", "decorTouch").put("x", x).put("y", y).put("target", target);
+        return res;
+    }
+
+    @Nullable
+    private View findViewForIpc(@NonNull View v, @NonNull String query, boolean byId) {
+        if (v.getVisibility() != View.VISIBLE) return null;
+        if (byId) {
+            if (v.getId() != View.NO_ID) {
+                try {
+                    if (query.equals(getResources().getResourceEntryName(v.getId()))) return v;
+                } catch (Exception ignored) {}
+            }
+        } else {
+            if (v instanceof android.widget.TextView) {
+                CharSequence txt = ((android.widget.TextView) v).getText();
+                if (txt != null && txt.toString().toLowerCase(java.util.Locale.ROOT)
+                    .contains(query.toLowerCase(java.util.Locale.ROOT))) {
+                    return v;
+                }
+            }
+            CharSequence desc = v.getContentDescription();
+            if (desc != null && desc.toString().toLowerCase(java.util.Locale.ROOT)
+                .contains(query.toLowerCase(java.util.Locale.ROOT))) {
+                return v;
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View hit = findViewForIpc(vg.getChildAt(i), query, byId);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    /** IPC Helper: Swipes across the screen via AccessibilityService or in-app MotionEvents. */
+    @NonNull
+    org.json.JSONObject uiSwipeIpc(float x1, float y1, float x2, float y2, long durationMs) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            if (com.termux.app.launcher.LockAccessibilityService.dispatchSwipe(x1, y1, x2, y2, durationMs)) {
+                res.put("status", "ok").put("method", "accessibility");
+                return res;
+            }
+            android.view.Window win = getWindow();
+            View decor = win != null ? win.getDecorView() : null;
+            if (decor == null) {
+                res.put("status", "error").put("message", "Window not available");
+                return res;
+            }
+            int[] winLoc = new int[2];
+            decor.getLocationOnScreen(winLoc);
+            float lx1 = x1 - winLoc[0], ly1 = y1 - winLoc[1];
+            float lx2 = x2 - winLoc[0], ly2 = y2 - winLoc[1];
+            int steps = 10;
+            long down = android.os.SystemClock.uptimeMillis();
+            long stepMs = Math.max(10L, durationMs / steps);
+            android.view.MotionEvent ev = android.view.MotionEvent.obtain(
+                down, down, android.view.MotionEvent.ACTION_DOWN, lx1, ly1, 0);
+            decor.dispatchTouchEvent(ev);
+            ev.recycle();
+            for (int s = 1; s <= steps; s++) {
+                float f = s / (float) steps;
+                ev = android.view.MotionEvent.obtain(
+                    down, down + stepMs * s, android.view.MotionEvent.ACTION_MOVE,
+                    lx1 + (lx2 - lx1) * f, ly1 + (ly2 - ly1) * f, 0);
+                decor.dispatchTouchEvent(ev);
+                ev.recycle();
+            }
+            ev = android.view.MotionEvent.obtain(
+                down, down + stepMs * steps + 10L, android.view.MotionEvent.ACTION_UP, lx2, ly2, 0);
+            decor.dispatchTouchEvent(ev);
+            ev.recycle();
+            res.put("status", "ok").put("method", "decorTouch");
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Lists launchable Android apps, optionally filtered by query. */
+    @NonNull
+    org.json.JSONObject appListJson(@Nullable String filter) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            android.content.Intent mainIntent = new android.content.Intent(
+                android.content.Intent.ACTION_MAIN, null);
+            mainIntent.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+            java.util.List<android.content.pm.ResolveInfo> infos = pm.queryIntentActivities(mainIntent, 0);
+            String q = filter == null ? "" : filter.trim().toLowerCase(java.util.Locale.ROOT);
+            org.json.JSONArray apps = new org.json.JSONArray();
+            for (android.content.pm.ResolveInfo ri : infos) {
+                String pkg = ri.activityInfo != null ? ri.activityInfo.packageName : "";
+                String label = ri.loadLabel(pm).toString();
+                if (!q.isEmpty()
+                    && !pkg.toLowerCase(java.util.Locale.ROOT).contains(q)
+                    && !label.toLowerCase(java.util.Locale.ROOT).contains(q)) {
+                    continue;
+                }
+                org.json.JSONObject ao = new org.json.JSONObject();
+                ao.put("package", pkg);
+                ao.put("label", label);
+                apps.put(ao);
+            }
+            res.put("status", "ok").put("count", apps.length()).put("apps", apps);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Launches an Android app by exact package name or matching app label. */
+    @NonNull
+    org.json.JSONObject appLaunchIpc(@NonNull String query) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            String q = query.trim();
+            android.content.pm.PackageManager pm = getPackageManager();
+            android.content.Intent launch = pm.getLaunchIntentForPackage(q);
+            String matchedPkg = q;
+            if (launch == null) {
+                android.content.Intent mainIntent = new android.content.Intent(
+                    android.content.Intent.ACTION_MAIN, null);
+                mainIntent.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+                String qLower = q.toLowerCase(java.util.Locale.ROOT);
+                for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(mainIntent, 0)) {
+                    String pkg = ri.activityInfo != null ? ri.activityInfo.packageName : "";
+                    String label = ri.loadLabel(pm).toString().toLowerCase(java.util.Locale.ROOT);
+                    if (label.equals(qLower) || label.contains(qLower) || pkg.toLowerCase(java.util.Locale.ROOT).contains(qLower)) {
+                        launch = pm.getLaunchIntentForPackage(pkg);
+                        matchedPkg = pkg;
+                        if (launch != null) break;
+                    }
+                }
+            }
+            if (launch == null) {
+                res.put("status", "error").put("message", "App not found: " + q);
+                return res;
+            }
+            launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(launch);
+            res.put("status", "ok").put("package", matchedPkg);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Returns device hardware, battery, audio, screen, and privilege telemetry. */
+    @NonNull
+    org.json.JSONObject sysInfoJson() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            res.put("status", "ok");
+            android.content.Intent bat = registerReceiver(null,
+                new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if (bat != null) {
+                int level = bat.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                int scale = bat.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                int temp = bat.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1);
+                int plugged = bat.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0);
+                res.put("batteryPercent", scale > 0 ? (level * 100) / scale : level);
+                res.put("batteryTempC", temp >= 0 ? temp / 10.0 : -1.0);
+                res.put("charging", plugged != 0);
+            }
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am != null) {
+                int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+                int cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+                res.put("mediaVolume", cur).put("mediaVolumeMax", max);
+            }
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null) {
+                res.put("screenInteractive", pm.isInteractive());
+            }
+            try {
+                res.put("brightness", android.provider.Settings.System.getInt(
+                    getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS));
+            } catch (Exception ignored) {}
+            res.put("accessibilityConnected", com.termux.app.launcher.LockAccessibilityService.isServiceConnected());
+            res.put("privilegedAvailable",
+                com.termux.privileged.PrivilegedBackendManager.getInstance().isPrivilegedAvailable());
+            res.put("notificationListenerConnected",
+                com.termux.launcherctl.LauncherCtlNotificationListener.captureActive(null, false) != null);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Controls device volume, brightness, or global accessibility actions. */
+    @NonNull
+    org.json.JSONObject sysControlIpc(@NonNull String action, @NonNull String value) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            String act = action.trim().toLowerCase(java.util.Locale.ROOT);
+            String val = value.trim().toLowerCase(java.util.Locale.ROOT);
+            if ("volume".equals(act)) {
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                if (am == null) {
+                    res.put("status", "error").put("message", "AudioManager unavailable");
+                    return res;
+                }
+                int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+                int pct = Math.max(0, Math.min(100, Integer.parseInt(val)));
+                int targetVol = Math.round((pct / 100f) * max);
+                am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, targetVol, 0);
+                res.put("status", "ok").put("volume", targetVol).put("max", max);
+                return res;
+            }
+            if ("brightness".equals(act)) {
+                android.view.Window win = getWindow();
+                if ("auto".equals(val)) {
+                    if (win != null) {
+                        android.view.WindowManager.LayoutParams lp = win.getAttributes();
+                        lp.screenBrightness = -1f;
+                        win.setAttributes(lp);
+                    }
+                    return res.put("status", "ok").put("brightness", "auto");
+                }
+                int level = Math.max(0, Math.min(255, Integer.parseInt(val)));
+                boolean wroteSystem = false;
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                    || android.provider.Settings.System.canWrite(this)) {
+                    android.provider.Settings.System.putInt(
+                        getContentResolver(),
+                        android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                    wroteSystem = android.provider.Settings.System.putInt(
+                        getContentResolver(),
+                        android.provider.Settings.System.SCREEN_BRIGHTNESS,
+                        level);
+                }
+                if (win != null) {
+                    android.view.WindowManager.LayoutParams lp = win.getAttributes();
+                    lp.screenBrightness = level / 255f;
+                    win.setAttributes(lp);
+                }
+                return res.put("status", "ok").put("brightness", level).put("system", wroteSystem);
+            }
+            if ("ringer".equals(act)) {
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                if (am == null) {
+                    return res.put("status", "error").put("message", "AudioManager unavailable");
+                }
+                int mode;
+                switch (val) {
+                    case "silent": mode = android.media.AudioManager.RINGER_MODE_SILENT; break;
+                    case "vibrate": mode = android.media.AudioManager.RINGER_MODE_VIBRATE; break;
+                    default: mode = android.media.AudioManager.RINGER_MODE_NORMAL; break;
+                }
+                am.setRingerMode(mode);
+                return res.put("status", "ok").put("ringer", val);
+            }
+            if ("global".equals(act)) {
+                boolean ok;
+                switch (val) {
+                    case "lock":
+                        ok = com.termux.app.launcher.LockAccessibilityService.lockScreen();
+                        break;
+                    case "back":
+                        ok = com.termux.app.launcher.LockAccessibilityService.performAction(
+                            android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+                        break;
+                    case "home":
+                        ok = com.termux.app.launcher.LockAccessibilityService.performAction(
+                            android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME);
+                        break;
+                    case "recents":
+                        ok = com.termux.app.launcher.LockAccessibilityService.performAction(
+                            android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS);
+                        break;
+                    case "notifications":
+                        ok = com.termux.app.launcher.LockAccessibilityService.performAction(
+                            android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS);
+                        break;
+                    default:
+                        res.put("status", "error").put("message", "Unknown global action: " + val);
+                        return res;
+                }
+                res.put("status", ok ? "ok" : "error").put("action", val);
+                if (!ok) res.put("message", "AccessibilityService not connected");
+                return res;
+            }
+            res.put("status", "error").put("message", "Unknown sys control: " + act);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Opens an Android Intent by URI (e.g. https://, settings://) or Action name. */
+    @NonNull
+    org.json.JSONObject intentOpenIpc(@NonNull String target, @Nullable String pkg) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            String t = target.trim();
+            android.content.Intent intent;
+            if (t.contains("://") || t.startsWith("tel:") || t.startsWith("mailto:")) {
+                intent = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(t));
+            } else {
+                String action = t.contains(".") ? t : "android.settings." + t.toUpperCase(java.util.Locale.ROOT);
+                intent = new android.content.Intent(action);
+            }
+            if (pkg != null && !pkg.trim().isEmpty()) {
+                intent.setPackage(pkg.trim());
+            }
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            res.put("status", "ok").put("target", t);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Toggles FLAG_KEEP_SCREEN_ON on the launcher window. */
+    @NonNull
+    org.json.JSONObject keepAwakeIpc(boolean on) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.view.Window win = getWindow();
+            if (win == null) {
+                return res.put("status", "error").put("message", "Window not available");
+            }
+            if (on) {
+                win.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+            res.put("status", "ok").put("keepAwake", on);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Injects an Android KeyEvent by numeric keycode or KEYCODE_* name. */
+    @NonNull
+    org.json.JSONObject keyEventIpc(@NonNull String keyArg) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            String k = keyArg.trim().toUpperCase(java.util.Locale.ROOT);
+            int code;
+            try {
+                code = Integer.parseInt(k);
+            } catch (NumberFormatException ignored) {
+                String name = k.startsWith("KEYCODE_") ? k : "KEYCODE_" + k;
+                code = android.view.KeyEvent.keyCodeFromString(name);
+            }
+            if (code == android.view.KeyEvent.KEYCODE_UNKNOWN) {
+                return res.put("status", "error").put("message", "Unknown keycode: " + keyArg);
+            }
+            android.view.Window win = getWindow();
+            View decor = win != null ? win.getDecorView() : null;
+            if (decor == null) {
+                return res.put("status", "error").put("message", "Window not available");
+            }
+            long now = android.os.SystemClock.uptimeMillis();
+            decor.dispatchKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, code, 0));
+            decor.dispatchKeyEvent(new android.view.KeyEvent(now, now + 20L, android.view.KeyEvent.ACTION_UP, code, 0));
+            res.put("status", "ok").put("keyCode", code);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Toggles the rear camera flashlight (torch). */
+    @NonNull
+    org.json.JSONObject flashlightIpc(boolean on) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                return res.put("status", "error").put("message", "Requires Android M+");
+            }
+            android.hardware.camera2.CameraManager cm =
+                (android.hardware.camera2.CameraManager) getSystemService(CAMERA_SERVICE);
+            if (cm == null) {
+                return res.put("status", "error").put("message", "CameraManager unavailable");
+            }
+            String torchId = null;
+            for (String id : cm.getCameraIdList()) {
+                android.hardware.camera2.CameraCharacteristics cc = cm.getCameraCharacteristics(id);
+                Boolean hasFlash = cc.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                Integer facing = cc.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING);
+                if (Boolean.TRUE.equals(hasFlash) && facing != null
+                    && facing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK) {
+                    torchId = id;
+                    break;
+                }
+            }
+            if (torchId == null) {
+                return res.put("status", "error").put("message", "No back torch available");
+            }
+            cm.setTorchMode(torchId, on);
+            res.put("status", "ok").put("flashlight", on);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Dispatches global media playback keys (toggle/play/pause/next/prev/stop). */
+    @NonNull
+    org.json.JSONObject mediaControlIpc(@NonNull String action) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) {
+                return res.put("status", "error").put("message", "AudioManager unavailable");
+            }
+            String act = action.trim().toLowerCase(java.util.Locale.ROOT);
+            int code;
+            switch (act) {
+                case "play": code = android.view.KeyEvent.KEYCODE_MEDIA_PLAY; break;
+                case "pause": code = android.view.KeyEvent.KEYCODE_MEDIA_PAUSE; break;
+                case "next": code = android.view.KeyEvent.KEYCODE_MEDIA_NEXT; break;
+                case "prev":
+                case "previous": code = android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS; break;
+                case "stop": code = android.view.KeyEvent.KEYCODE_MEDIA_STOP; break;
+                default: code = android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE; break;
+            }
+            long now = android.os.SystemClock.uptimeMillis();
+            am.dispatchMediaKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, code, 0));
+            am.dispatchMediaKeyEvent(new android.view.KeyEvent(now, now + 20L, android.view.KeyEvent.ACTION_UP, code, 0));
+            res.put("status", "ok").put("action", act);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Returns local IPv4 addresses and Wi-Fi link metadata. */
+    @NonNull
+    org.json.JSONObject wifiInfoJson() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            res.put("status", "ok");
+            org.json.JSONArray ips = new org.json.JSONArray();
+            java.util.Enumeration<java.net.NetworkInterface> nics = java.net.NetworkInterface.getNetworkInterfaces();
+            if (nics != null) {
+                while (nics.hasMoreElements()) {
+                    java.net.NetworkInterface nic = nics.nextElement();
+                    if (!nic.isUp() || nic.isLoopback()) continue;
+                    java.util.Enumeration<java.net.InetAddress> addrs = nic.getInetAddresses();
+                    while (addrs.hasMoreElements()) {
+                        java.net.InetAddress addr = addrs.nextElement();
+                        if (addr instanceof java.net.Inet4Address) {
+                            ips.put(nic.getName() + ":" + addr.getHostAddress());
+                        }
+                    }
+                }
+            }
+            res.put("ips", ips);
+            android.net.wifi.WifiManager wm =
+                (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            if (wm != null) {
+                res.put("wifiEnabled", wm.isWifiEnabled());
+                android.net.wifi.WifiInfo wi = wm.getConnectionInfo();
+                if (wi != null) {
+                    res.put("rssi", wi.getRssi());
+                    res.put("linkSpeedMbps", wi.getLinkSpeed());
+                    if (wi.getSSID() != null) res.put("ssid", wi.getSSID());
+                }
+            }
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Triggers Android MediaScanner for a file path so it appears in Gallery. */
+    @NonNull
+    org.json.JSONObject mediaScanIpc(@NonNull String path) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.media.MediaScannerConnection.scanFile(
+                getApplicationContext(), new String[]{path.trim()}, null, null);
+            res.put("status", "ok").put("path", path.trim());
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Sends an Android broadcast intent by action and optional package. */
+    @NonNull
+    org.json.JSONObject broadcastIpc(@NonNull String action, @Nullable String pkg) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.content.Intent intent = new android.content.Intent(action.trim());
+            if (pkg != null && !pkg.trim().isEmpty()) intent.setPackage(pkg.trim());
+            sendBroadcast(intent);
+            res.put("status", "ok").put("action", action.trim());
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Splits the active terminal pane horizontally, vertically, or automatically. */
+    @NonNull
+    org.json.JSONObject paneSplitIpc(@NonNull String dir) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            String d = dir.trim().toLowerCase(java.util.Locale.ROOT);
+            if ("h".equals(d) || "horizontal".equals(d)) {
+                splitCurrentPane(LinearLayout.HORIZONTAL);
+            } else if ("v".equals(d) || "vertical".equals(d)) {
+                splitCurrentPane(LinearLayout.VERTICAL);
+            } else {
+                splitCurrentPaneAuto();
+            }
+            res.put("status", "ok").put("split", d.isEmpty() ? "auto" : d);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    /** IPC Helper: Moves focus between terminal panes (left/right/up/down). */
+    @NonNull
+    org.json.JSONObject paneFocusIpc(@NonNull String dir) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            if (mPaneController == null) {
+                return res.put("status", "error").put("message", "PaneController unavailable");
+            }
+            String d = dir.trim().toLowerCase(java.util.Locale.ROOT);
+            int key;
+            switch (d) {
+                case "left": key = android.view.KeyEvent.KEYCODE_DPAD_LEFT; break;
+                case "up": key = android.view.KeyEvent.KEYCODE_DPAD_UP; break;
+                case "down": key = android.view.KeyEvent.KEYCODE_DPAD_DOWN; break;
+                default: key = android.view.KeyEvent.KEYCODE_DPAD_RIGHT; break;
+            }
+            boolean ok = mPaneController.focusDirection(key);
+            return res.put("status", ok ? "ok" : "error").put("direction", d);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Closes the currently focused terminal pane/session. */
+    @NonNull
+    org.json.JSONObject paneCloseIpc() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            TerminalSession s = mPaneController != null ? mPaneController.getActiveSession() : null;
+            if (s == null) {
+                return res.put("status", "error").put("message", "No active pane session");
+            }
+            s.finishIfRunning();
+            return res.put("status", "ok");
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Wakes the device screen using PowerManager. */
+    @NonNull
+    @SuppressWarnings("deprecation")
+    org.json.JSONObject screenWakeIpc() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm == null) {
+                return res.put("status", "error").put("message", "PowerManager unavailable");
+            }
+            android.os.PowerManager.WakeLock wl = pm.newWakeLock(
+                android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                    | android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP
+                    | android.os.PowerManager.ON_AFTER_RELEASE,
+                "termux:ipc_wake");
+            wl.acquire(3000L);
+            return res.put("status", "ok").put("interactive", pm.isInteractive());
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Returns last known GPS/Network location if location permission is granted. */
+    @NonNull
+    org.json.JSONObject locationGetJson() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                return res.put("status", "error").put("message", "Location permission not granted");
+            }
+            android.location.LocationManager lm =
+                (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+            if (lm == null) {
+                return res.put("status", "error").put("message", "LocationManager unavailable");
+            }
+            android.location.Location best = null;
+            for (String p : lm.getProviders(true)) {
+                android.location.Location loc = lm.getLastKnownLocation(p);
+                if (loc != null && (best == null || loc.getAccuracy() < best.getAccuracy())) {
+                    best = loc;
+                }
+            }
+            if (best == null) {
+                return res.put("status", "error").put("message", "No cached location available");
+            }
+            return res.put("status", "ok")
+                .put("lat", best.getLatitude())
+                .put("lon", best.getLongitude())
+                .put("accuracy", best.getAccuracy())
+                .put("provider", best.getProvider())
+                .put("time", best.getTime());
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Searches Android contacts by name or phone number. */
+    @NonNull
+    org.json.JSONObject contactsSearchJson(@Nullable String query) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                return res.put("status", "error").put("message", "READ_CONTACTS permission not granted");
+            }
+            String q = query == null ? "" : query.trim().toLowerCase(java.util.Locale.ROOT);
+            org.json.JSONArray arr = new org.json.JSONArray();
+            String[] proj = new String[]{
+                android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER
+            };
+            try (android.database.Cursor c = getContentResolver().query(
+                android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                proj, null, null,
+                android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")) {
+                if (c != null) {
+                    while (c.moveToNext() && arr.length() < 50) {
+                        String name = c.getString(0);
+                        String num = c.getString(1);
+                        if (!q.isEmpty()
+                            && (name == null || !name.toLowerCase(java.util.Locale.ROOT).contains(q))
+                            && (num == null || !num.toLowerCase(java.util.Locale.ROOT).contains(q))) {
+                            continue;
+                        }
+                        arr.put(new org.json.JSONObject()
+                            .put("name", name != null ? name : "")
+                            .put("number", num != null ? num : ""));
+                    }
+                }
+            }
+            return res.put("status", "ok").put("count", arr.length()).put("contacts", arr);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Sets a system alarm at hour:minute with optional label. */
+    @NonNull
+    org.json.JSONObject alarmSetIpc(int hour, int minute, @Nullable String label) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.content.Intent i = new android.content.Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                .putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour)
+                .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute)
+                .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (label != null && !label.trim().isEmpty()) {
+                i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label.trim());
+            }
+            startActivity(i);
+            return res.put("status", "ok").put("hour", hour).put("minute", minute);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Vibrates the device for custom milliseconds. */
+    @NonNull
+    @SuppressWarnings("deprecation")
+    org.json.JSONObject vibrateMsIpc(long ms) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            long dur = Math.max(10L, Math.min(ms, 5000L));
+            android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (v == null) return res.put("status", "error").put("message", "Vibrator unavailable");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(android.os.VibrationEffect.createOneShot(
+                    dur, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                v.vibrate(dur);
+            }
+            return res.put("status", "ok").put("ms", dur);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Returns upcoming calendar events if READ_CALENDAR is granted. */
+    @NonNull
+    org.json.JSONObject calendarListJson(int days) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            if (checkSelfPermission(android.Manifest.permission.READ_CALENDAR)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                return res.put("status", "error").put("message", "READ_CALENDAR permission not granted");
+            }
+            long now = System.currentTimeMillis();
+            long end = now + Math.max(1, Math.min(days, 90)) * 86400000L;
+            String[] proj = new String[]{
+                android.provider.CalendarContract.Events.TITLE,
+                android.provider.CalendarContract.Events.DTSTART,
+                android.provider.CalendarContract.Events.DTEND,
+                android.provider.CalendarContract.Events.EVENT_LOCATION
+            };
+            String sel = android.provider.CalendarContract.Events.DTSTART + " >= ? AND "
+                + android.provider.CalendarContract.Events.DTSTART + " <= ?";
+            String[] args = new String[]{String.valueOf(now), String.valueOf(end)};
+            org.json.JSONArray arr = new org.json.JSONArray();
+            try (android.database.Cursor c = getContentResolver().query(
+                android.provider.CalendarContract.Events.CONTENT_URI,
+                proj, sel, args,
+                android.provider.CalendarContract.Events.DTSTART + " ASC")) {
+                if (c != null) {
+                    while (c.moveToNext() && arr.length() < 50) {
+                        arr.put(new org.json.JSONObject()
+                            .put("title", c.getString(0) != null ? c.getString(0) : "")
+                            .put("start", c.getLong(1))
+                            .put("end", c.getLong(2))
+                            .put("location", c.getString(3) != null ? c.getString(3) : ""));
+                    }
+                }
+            }
+            return res.put("status", "ok").put("count", arr.length()).put("events", arr);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Sets the device wallpaper from a local image file. */
+    @NonNull
+    org.json.JSONObject wallpaperSetIpc(@NonNull String path) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            java.io.File f = new java.io.File(path.trim());
+            if (!f.exists() || !f.isFile()) {
+                return res.put("status", "error").put("message", "File not found: " + path);
+            }
+            android.app.WallpaperManager wm = android.app.WallpaperManager.getInstance(getApplicationContext());
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+                wm.setStream(fis);
+            }
+            return res.put("status", "ok").put("path", f.getAbsolutePath());
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Queries UsageStatsManager for recent app usage over the past N hours. */
+    @NonNull
+    org.json.JSONObject appUsageJson(int hours) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.app.usage.UsageStatsManager usm =
+                (android.app.usage.UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+            if (usm == null) {
+                return res.put("status", "error").put("message", "UsageStatsManager unavailable");
+            }
+            long end = System.currentTimeMillis();
+            long start = end - Math.max(1, Math.min(hours, 168)) * 3600000L;
+            java.util.List<android.app.usage.UsageStats> stats = usm.queryUsageStats(
+                android.app.usage.UsageStatsManager.INTERVAL_DAILY, start, end);
+            if (stats == null || stats.isEmpty()) {
+                return res.put("status", "error").put("message", "No usage stats (grant PACKAGE_USAGE_STATS)");
+            }
+            stats.sort((a, b) -> Long.compare(b.getTotalTimeInForeground(), a.getTotalTimeInForeground()));
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (android.app.usage.UsageStats us : stats) {
+                if (us.getTotalTimeInForeground() <= 0) continue;
+                arr.put(new org.json.JSONObject()
+                    .put("package", us.getPackageName())
+                    .put("foregroundMs", us.getTotalTimeInForeground())
+                    .put("lastUsed", us.getLastTimeUsed()));
+                if (arr.length() >= 30) break;
+            }
+            return res.put("status", "ok").put("count", arr.length()).put("usage", arr);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Returns detailed PackageManager metadata for a package. */
+    @NonNull
+    org.json.JSONObject pkgInfoJson(@NonNull String pkg) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            android.content.pm.PackageInfo pi = pm.getPackageInfo(pkg.trim(), 0);
+            res.put("status", "ok")
+                .put("package", pi.packageName)
+                .put("versionName", pi.versionName != null ? pi.versionName : "")
+                .put("versionCode", Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? pi.getLongVersionCode() : pi.versionCode);
+            if (pi.applicationInfo != null) {
+                res.put("uid", pi.applicationInfo.uid)
+                    .put("enabled", pi.applicationInfo.enabled)
+                    .put("targetSdk", pi.applicationInfo.targetSdkVersion)
+                    .put("apkPath", pi.applicationInfo.sourceDir != null ? pi.applicationInfo.sourceDir : "");
+            }
+            return res;
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    /** IPC Helper: Lists available hardware sensors on the device. */
+    @NonNull
+    org.json.JSONObject sensorListJson() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.hardware.SensorManager sm = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
+            if (sm == null) return res.put("status", "error").put("message", "SensorManager unavailable");
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (android.hardware.Sensor s : sm.getSensorList(android.hardware.Sensor.TYPE_ALL)) {
+                arr.put(new org.json.JSONObject()
+                    .put("name", s.getName())
+                    .put("vendor", s.getVendor())
+                    .put("type", s.getStringType()));
+            }
+            return res.put("status", "ok").put("count", arr.length()).put("sensors", arr);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
     }
 
     /**

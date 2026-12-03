@@ -2,7 +2,7 @@
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:canPerformGestures="false"
-    android:canRetrieveWindowContent="false"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
     android:description="@string/termux_app_launcher_accessibility_lock_prompt_message"
     android:notificationTimeout="100" />

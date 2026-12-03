@@ -43,11 +43,11 @@ const TOOLS = [
     },
     {
         name: 'fusion_web',
-        description: 'Control WebView, Pure-HTTP runner, CDP recording & recipes: state, navigate, snapshot, click, click_human, fill, press, api_call, network_inspect, token_sniff, record_start, record_stop, teleport_save, teleport_restore, gc, close, recipes_list, recipe_get, recipe_save, recipe_test, play, proxy_check.',
+        description: 'Control WebView, Pure-HTTP runner, CDP recording & recipes: state, navigate, snapshot, dump_page, click, click_human, fill, press, api_call, network_inspect, token_sniff, record_start, record_stop, teleport_save, teleport_restore, gc, close, recipes_list, recipe_get, recipe_save, recipe_test, play, proxy_check.',
         inputSchema: {
             type: 'object',
             properties: {
-                action: { type: 'string', enum: ['state', 'navigate', 'snapshot', 'click', 'click_human', 'fill', 'press', 'api_call', 'network_inspect', 'token_sniff', 'record_start', 'record_stop', 'teleport_save', 'teleport_restore', 'gc', 'close', 'recipes_list', 'recipe_get', 'recipe_save', 'recipe_test', 'recipe_verify', 'play', 'proxy_check'] },
+                action: { type: 'string', enum: ['state', 'navigate', 'snapshot', 'dump_page', 'click', 'click_human', 'fill', 'press', 'api_call', 'network_inspect', 'token_sniff', 'record_start', 'record_stop', 'teleport_save', 'teleport_restore', 'gc', 'close', 'recipes_list', 'recipe_get', 'recipe_save', 'recipe_test', 'recipe_verify', 'play', 'proxy_check'] },
                 url: { type: 'string' },
                 profile: { type: 'string' },
                 target: { type: 'string' },
@@ -70,6 +70,11 @@ const TOOLS = [
                 dry_run: { type: 'boolean' },
                 skip_claimed: { type: 'boolean' },
                 max_depth: { type: 'number' },
+                max_chars: { type: 'number' },
+                limit: { type: 'number' },
+                include_headers: { type: 'boolean' },
+                include_post_data: { type: 'boolean' },
+                include_scripts: { type: 'boolean' },
                 timeout_ms: { type: 'number' }
             },
             required: ['action']
@@ -77,15 +82,25 @@ const TOOLS = [
     },
     {
         name: 'fusion_telegram',
-        description: 'Control Telegram bot/session & trigger modules: status, send, recent, search, trigger_module.',
+        description: 'Control Telegram bot, 31-account MTProto user pool & trigger modules: status, accounts, send, user_send, click_button, join, leave, recent, search, trigger_module.',
         inputSchema: {
             type: 'object',
             properties: {
-                action: { type: 'string', enum: ['status', 'send', 'recent', 'search', 'trigger_module'] },
+                action: { type: 'string', enum: ['status', 'accounts', 'send', 'user_send', 'click_button', 'join', 'leave', 'recent', 'search', 'trigger_module'] },
+                account: { type: 'string' },
+                target: { type: 'string' },
                 text: { type: 'string' },
+                button_text: { type: 'string' },
+                row: { type: 'number' },
+                col: { type: 'number' },
+                wait_reply_ms: { type: 'number' },
+                wait_after_ms: { type: 'number' },
+                delay_ms: { type: 'number' },
                 chat_id: { type: 'string' },
                 parse_mode: { type: 'string' },
                 limit: { type: 'number' },
+                offset: { type: 'number' },
+                status: { type: 'string' },
                 keyword: { type: 'string' },
                 recipe: { type: 'string' },
                 url: { type: 'string' },
@@ -168,11 +183,26 @@ const TOOLS = [
     },
     {
         name: 'fusion_ipc',
-        description: 'Control Android Termux UI via termux-ipc: ping, toast, vibrate, clip_get, clip_set, input, tab (list/new/close/focus/rename/env), left_canvas (open/profile/eval/stop), keyboard, mouse, x11, raw.',
+        description: 'Control Android Termux UI & device via termux-ipc: ping, toast, vibrate, clip_get, clip_set, clip_wait, input, tab, left_canvas, keyboard, mouse, x11, screenshot, ui_dump, ui_dump_global, ui_find, ui_tap, ui_swipe, ui_click_node, ui_type, ui_scroll, canvas_switch, display, tab_read, pane, status_get, sys_info, sys_control, app_list, app_launch, app_usage, pkg_info, pkg_force_stop, intent_open, broadcast, notif_list, notif_dismiss, wait_notif, priv_exec, net_toggle, flashlight, media_ctrl, wifi_info, media_scan, screen_wake, keep_awake, key_event, location_get, contacts_search, calendar_list, alarm_set, wallpaper_set, sensor_list, raw.',
         inputSchema: {
             type: 'object',
             properties: {
-                action: { type: 'string', enum: ['ping', 'toast', 'vibrate', 'clip_get', 'clip_set', 'input', 'tab', 'left_canvas', 'keyboard', 'mouse', 'x11', 'raw'] },
+                action: {
+                    type: 'string',
+                    enum: [
+                        'ping', 'toast', 'vibrate', 'clip_get', 'clip_set', 'clip_wait', 'input',
+                        'tab', 'left_canvas', 'keyboard', 'mouse', 'x11',
+                        'screenshot', 'ui_dump', 'ui_dump_global', 'ui_find', 'ui_tap', 'ui_swipe',
+                        'ui_click_node', 'ui_type', 'ui_scroll', 'canvas_switch', 'display',
+                        'tab_read', 'pane', 'status_get', 'sys_info', 'sys_control',
+                        'app_list', 'app_launch', 'app_usage', 'pkg_info', 'pkg_force_stop',
+                        'intent_open', 'broadcast', 'notif_list', 'notif_dismiss', 'wait_notif',
+                        'priv_exec', 'net_toggle', 'flashlight', 'media_ctrl', 'wifi_info',
+                        'media_scan', 'screen_wake', 'keep_awake', 'key_event', 'location_get',
+                        'contacts_search', 'calendar_list', 'alarm_set', 'wallpaper_set',
+                        'sensor_list', 'raw'
+                    ]
+                },
                 subaction: { type: 'string' },
                 text: { type: 'string' },
                 ms: { type: 'number' },
@@ -181,7 +211,20 @@ const TOOLS = [
                 command: { type: 'string' },
                 url: { type: 'string' },
                 profile: { type: 'string' },
-                script: { type: 'string' }
+                script: { type: 'string' },
+                target: { type: 'string' },
+                query: { type: 'string' },
+                path: { type: 'string' },
+                package: { type: 'string' },
+                value: { type: 'string' },
+                x: { type: 'number' },
+                y: { type: 'number' },
+                x1: { type: 'number' },
+                y1: { type: 'number' },
+                x2: { type: 'number' },
+                y2: { type: 'number' },
+                lines: { type: 'number' },
+                timeout_ms: { type: 'number' }
             },
             required: ['action']
         }
