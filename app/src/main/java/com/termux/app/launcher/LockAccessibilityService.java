@@ -329,4 +329,48 @@ public class LockAccessibilityService extends AccessibilityService {
         }
         return null;
     }
+
+    public static JSONObject waitForNodeJson(String rawQuery, long timeoutMs) {
+        JSONObject res = new JSONObject();
+        try {
+            if (sInstance == null) {
+                return res.put("status", "error").put("message", "AccessibilityService not connected");
+            }
+            long start = android.os.SystemClock.uptimeMillis();
+            long deadline = start + Math.max(200L, Math.min(timeoutMs, 15000L));
+            while (true) {
+                JSONObject found = findNodesJson(rawQuery);
+                if ("ok".equals(found.optString("status")) && found.optInt("count", 0) > 0) {
+                    found.put("elapsedMs", android.os.SystemClock.uptimeMillis() - start);
+                    return found;
+                }
+                if (android.os.SystemClock.uptimeMillis() >= deadline) {
+                    return res.put("status", "timeout")
+                        .put("query", rawQuery)
+                        .put("elapsedMs", android.os.SystemClock.uptimeMillis() - start);
+                }
+                try {
+                    Thread.sleep(35L);
+                } catch (InterruptedException e) {
+                    return res.put("status", "error").put("message", "Interrupted");
+                }
+            }
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    public static boolean submitFocusedInput() {
+        LockAccessibilityService service = sInstance;
+        if (service == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false;
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null) return false;
+        AccessibilityNodeInfo target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (target == null || !target.isEditable()) {
+            target = findFirstEditable(root);
+        }
+        if (target == null) return false;
+        return target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+    }
 }

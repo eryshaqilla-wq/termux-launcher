@@ -1697,6 +1697,69 @@ public class TermuxIpcServer {
                                 TermuxActivity act = TermuxIpcServer.getActivity();
                                 runOnUiJson(act, outputStream, () -> act.sensorListJson());
                                 continue;
+                            } else if (strTrim.startsWith("UI_WAIT ")) {
+                                String rem = strTrim.substring(8).trim();
+                                int lastSp = rem.lastIndexOf(' ');
+                                String query = rem;
+                                long timeoutMs = 5000L;
+                                if (lastSp > 0) {
+                                    try {
+                                        timeoutMs = Long.parseLong(rem.substring(lastSp + 1).trim());
+                                        query = rem.substring(0, lastSp).trim();
+                                    } catch (NumberFormatException ignored) {}
+                                }
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService
+                                    .waitForNodeJson(query, timeoutMs).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("UI_SUBMIT")) {
+                                boolean ok = com.termux.app.launcher.LockAccessibilityService.submitFocusedInput();
+                                JSONObject res;
+                                if (ok) {
+                                    res = new JSONObject().put("status", "ok").put("method", "imeEnter");
+                                } else {
+                                    res = runPrivilegedCommandJson("input keyevent 66");
+                                    if ("ok".equals(res.optString("status"))) res.put("method", "privKeyevent66");
+                                }
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("IPC_BATCH ")) {
+                                JSONArray cmds = new JSONArray(strTrim.substring(10).trim());
+                                JSONArray results = new JSONArray();
+                                for (int i = 0; i < cmds.length(); i++) {
+                                    String subCmd = cmds.optString(i, "").trim();
+                                    if (subCmd.isEmpty() || subCmd.toUpperCase(java.util.Locale.ROOT).startsWith("IPC_BATCH")) continue;
+                                    String subResp = processCommand(subCmd).trim();
+                                    if (subResp.startsWith("{") || subResp.startsWith("[")) {
+                                        try {
+                                            results.put(new org.json.JSONTokener(subResp).nextValue());
+                                        } catch (Exception ignored) {
+                                            results.put(subResp);
+                                        }
+                                    } else {
+                                        results.put(subResp);
+                                    }
+                                }
+                                JSONObject res = new JSONObject()
+                                    .put("status", "ok")
+                                    .put("count", results.length())
+                                    .put("results", results);
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("SELF_HEAL_PERMS")) {
+                                String healCmd = "pm grant com.termux android.permission.READ_CONTACTS && "
+                                    + "pm grant com.termux android.permission.READ_CALENDAR && "
+                                    + "appops set com.termux GET_USAGE_STATS allow && "
+                                    + "CUR=$(settings get secure enabled_accessibility_services); "
+                                    + "SVC='com.termux/com.termux.app.launcher.LockAccessibilityService'; "
+                                    + "if [ \"$CUR\" = 'null' ] || [ -z \"$CUR\" ]; then settings put secure enabled_accessibility_services \"$SVC\"; "
+                                    + "elif echo \"$CUR\" | grep -qv \"$SVC\"; then settings put secure enabled_accessibility_services \"$CUR:$SVC\"; fi; "
+                                    + "settings put secure accessibility_enabled 1 && echo HEALED";
+                                outputStream.write((runPrivilegedCommandJson(healCmd).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
                             } else if ((strTrim.equalsIgnoreCase("KEYBOARD_SHOW") || strTrim.equalsIgnoreCase("SHOW")) && (activity = TermuxIpcServer.getActivity()) != null) {
                                 activity.runOnUiThread(new KeyboardRunnable(activity, 3));
                             } else {

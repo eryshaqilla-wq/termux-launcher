@@ -192,8 +192,8 @@ const TOOLS = [
                     enum: [
                         'ping', 'toast', 'vibrate', 'clip_get', 'clip_set', 'clip_wait', 'input',
                         'tab', 'left_canvas', 'keyboard', 'mouse', 'x11',
-                        'screenshot', 'ui_dump', 'ui_dump_global', 'ui_find', 'ui_tap', 'ui_swipe',
-                        'ui_click_node', 'ui_type', 'ui_scroll', 'canvas_switch', 'display',
+                        'screenshot', 'ui_dump', 'ui_dump_global', 'ui_find', 'ui_wait', 'ui_tap', 'ui_swipe',
+                        'ui_click_node', 'ui_type', 'ui_submit', 'ui_scroll', 'ipc_batch', 'self_heal_perms', 'canvas_switch', 'display',
                         'tab_read', 'pane', 'status_get', 'sys_info', 'sys_control',
                         'app_list', 'app_launch', 'app_usage', 'pkg_info', 'pkg_force_stop',
                         'intent_open', 'broadcast', 'notif_list', 'notif_dismiss', 'wait_notif',
@@ -224,7 +224,8 @@ const TOOLS = [
                 x2: { type: 'number' },
                 y2: { type: 'number' },
                 lines: { type: 'number' },
-                timeout_ms: { type: 'number' }
+                timeout_ms: { type: 'number' },
+                commands: { type: 'array', items: { type: 'string' } }
             },
             required: ['action']
         }
