@@ -1760,6 +1760,81 @@ public class TermuxIpcServer {
                                 outputStream.write((runPrivilegedCommandJson(healCmd).toString() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
+                            } else if (strTrim.equalsIgnoreCase("UI_INTERACTIVE_DUMP")) {
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService
+                                    .dumpInteractiveJson().toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("UI_FILL_FORM ")) {
+                                String payload = strTrim.substring(13);
+                                String[] parts = payload.split("\\|", 3);
+                                String clickQ = parts.length >= 2 ? parts[0].trim() : "";
+                                String text = parts.length >= 2 ? parts[1] : payload;
+                                boolean submit = parts.length == 3 && ("1".equals(parts[2].trim())
+                                    || "true".equalsIgnoreCase(parts[2].trim())
+                                    || "submit".equalsIgnoreCase(parts[2].trim()));
+                                JSONObject res = com.termux.app.launcher.LockAccessibilityService
+                                    .fillFormJson(clickQ, text, submit);
+                                if (submit && "ok".equals(res.optString("status")) && !res.optBoolean("submitted", false)) {
+                                    JSONObject fb = runPrivilegedCommandJson("input keyevent 66");
+                                    if ("ok".equals(fb.optString("status"))) res.put("submitted", true);
+                                }
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("APP_LAUNCH_WAIT ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                if (act == null) {
+                                    outputStream.write("{\"status\":\"error\",\"message\":\"TermuxActivity not available\"}\n".getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                String rem = strTrim.substring(16).trim();
+                                int lastSp = rem.lastIndexOf(' ');
+                                String query = rem;
+                                long timeoutMs = 5000L;
+                                if (lastSp > 0) {
+                                    try {
+                                        timeoutMs = Long.parseLong(rem.substring(lastSp + 1).trim());
+                                        query = rem.substring(0, lastSp).trim();
+                                    } catch (NumberFormatException ignored) {}
+                                }
+                                final String fQuery = query;
+                                final AtomicReference<JSONObject> ref = new AtomicReference<>();
+                                final CountDownLatch latch = new CountDownLatch(1);
+                                act.runOnUiThread(() -> {
+                                    try { ref.set(act.appLaunchIpc(fQuery)); } finally { latch.countDown(); }
+                                });
+                                try { latch.await(2, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                                JSONObject res = ref.get();
+                                if (res == null) res = new JSONObject().put("status", "error").put("message", "Launch timeout");
+                                if ("ok".equals(res.optString("status"))) {
+                                    long t0 = android.os.SystemClock.uptimeMillis();
+                                    boolean ready = com.termux.app.launcher.LockAccessibilityService
+                                        .waitForPackage(res.optString("package", ""), timeoutMs);
+                                    res.put("windowReady", ready);
+                                    res.put("waitMs", android.os.SystemClock.uptimeMillis() - t0);
+                                }
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("TAB_WAIT_TEXT ")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                if (act == null) {
+                                    outputStream.write("{\"status\":\"error\",\"message\":\"TermuxActivity not available\"}\n".getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                String[] parts = strTrim.substring(14).split("\\|", 3);
+                                String target = parts.length >= 2 ? parts[0].trim() : "current";
+                                String needle = parts.length >= 2 ? parts[1] : strTrim.substring(14);
+                                long timeoutMs = 10000L;
+                                if (parts.length == 3) {
+                                    try { timeoutMs = Long.parseLong(parts[2].trim()); } catch (NumberFormatException ignored) {}
+                                }
+                                outputStream.write((act.tabWaitTextJson(target, needle, timeoutMs).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
                             } else if ((strTrim.equalsIgnoreCase("KEYBOARD_SHOW") || strTrim.equalsIgnoreCase("SHOW")) && (activity = TermuxIpcServer.getActivity()) != null) {
                                 activity.runOnUiThread(new KeyboardRunnable(activity, 3));
                             } else {

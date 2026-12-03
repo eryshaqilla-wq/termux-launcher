@@ -29120,6 +29120,64 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
     }
 
+    /** IPC Helper: Launches an app and waits until its window appears in AccessibilityService. */
+    @NonNull
+    org.json.JSONObject appLaunchWaitIpc(@NonNull String query, long timeoutMs) {
+        org.json.JSONObject launched = appLaunchIpc(query);
+        if (!"ok".equals(launched.optString("status"))) return launched;
+        String pkg = launched.optString("package", "");
+        long t0 = android.os.SystemClock.uptimeMillis();
+        boolean ready = com.termux.app.launcher.LockAccessibilityService.waitForPackage(pkg, timeoutMs);
+        try {
+            launched.put("windowReady", ready);
+            launched.put("waitMs", android.os.SystemClock.uptimeMillis() - t0);
+        } catch (Exception ignored) {}
+        return launched;
+    }
+
+    /** IPC Helper: Polls a terminal tab's transcript inside Java until a substring appears. */
+    @NonNull
+    org.json.JSONObject tabWaitTextJson(@Nullable String target, @NonNull String needle, long timeoutMs) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        long start = android.os.SystemClock.uptimeMillis();
+        long deadline = start + Math.max(300L, Math.min(timeoutMs, 30000L));
+        while (true) {
+            final org.json.JSONObject[] holder = new org.json.JSONObject[1];
+            final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            runOnUiThread(() -> {
+                try {
+                    holder[0] = readWindowTranscriptJson(target, 80);
+                } finally {
+                    latch.countDown();
+                }
+            });
+            try { latch.await(1, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+            org.json.JSONObject tr = holder[0];
+            if (tr != null && "ok".equals(tr.optString("status"))) {
+                String txt = tr.optString("text", "");
+                if (txt.contains(needle)) {
+                    try {
+                        tr.put("matched", needle);
+                        tr.put("elapsedMs", android.os.SystemClock.uptimeMillis() - start);
+                    } catch (Exception ignored) {}
+                    return tr;
+                }
+            } else if (tr != null && "error".equals(tr.optString("status"))) {
+                return tr;
+            }
+            if (android.os.SystemClock.uptimeMillis() >= deadline) {
+                try {
+                    res.put("status", "timeout").put("needle", needle)
+                        .put("elapsedMs", android.os.SystemClock.uptimeMillis() - start);
+                } catch (Exception ignored) {}
+                return res;
+            }
+            try { Thread.sleep(60L); } catch (InterruptedException ignored) { break; }
+        }
+        try { res.put("status", "error").put("message", "Interrupted"); } catch (Exception ignored) {}
+        return res;
+    }
+
     /**
      * Gives a brand-new, not-yet-shown window's shell a starting size right away, borrowed from
      * whichever pane is already on screen, so its subprocess forks even though nothing will lay

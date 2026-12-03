@@ -15,6 +15,9 @@ import org.json.JSONObject;
 public class LockAccessibilityService extends AccessibilityService {
 
     private static LockAccessibilityService sInstance;
+    private static final Object WINDOW_LOCK = new Object();
+    private static volatile String sLastPackage = "";
+    private static volatile long sLastWindowChangeMs = 0L;
 
     @Override
     protected void onServiceConnected() {
@@ -31,6 +34,16 @@ public class LockAccessibilityService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event != null && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            CharSequence pkg = event.getPackageName();
+            if (pkg != null && pkg.length() > 0) {
+                synchronized (WINDOW_LOCK) {
+                    sLastPackage = pkg.toString();
+                    sLastWindowChangeMs = android.os.SystemClock.uptimeMillis();
+                    WINDOW_LOCK.notifyAll();
+                }
+            }
+        }
     }
 
     @Override
@@ -372,5 +385,116 @@ public class LockAccessibilityService extends AccessibilityService {
         }
         if (target == null) return false;
         return target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+    }
+
+    public static boolean waitForPackage(String pkg, long timeoutMs) {
+        if (sInstance == null || pkg == null || pkg.isEmpty()) return false;
+        long deadline = android.os.SystemClock.uptimeMillis() + Math.max(300L, Math.min(timeoutMs, 15000L));
+        synchronized (WINDOW_LOCK) {
+            while (true) {
+                if (pkg.equals(sLastPackage)) return true;
+                AccessibilityNodeInfo root = sInstance != null ? sInstance.getRootInActiveWindow() : null;
+                if (root != null && root.getPackageName() != null && pkg.equals(root.getPackageName().toString())) {
+                    sLastPackage = pkg;
+                    return true;
+                }
+                long rem = deadline - android.os.SystemClock.uptimeMillis();
+                if (rem <= 0) return false;
+                try {
+                    WINDOW_LOCK.wait(Math.min(rem, 150L));
+                } catch (InterruptedException e) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    public static JSONObject dumpInteractiveJson() {
+        JSONObject res = new JSONObject();
+        try {
+            LockAccessibilityService service = sInstance;
+            if (service == null) {
+                return res.put("status", "error").put("message", "AccessibilityService not connected");
+            }
+            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            if (root == null) {
+                return res.put("status", "error").put("message", "No active window root");
+            }
+            JSONArray items = new JSONArray();
+            collectInteractive(root, items);
+            CharSequence pkg = root.getPackageName();
+            return res.put("status", "ok")
+                .put("package", pkg != null ? pkg.toString() : "")
+                .put("count", items.length())
+                .put("items", items);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    private static void collectInteractive(AccessibilityNodeInfo node, JSONArray out) throws Exception {
+        if (node == null || out.length() >= 120 || !node.isVisibleToUser()) return;
+        CharSequence txt = node.getText();
+        CharSequence desc = node.getContentDescription();
+        boolean hasText = (txt != null && txt.length() > 0) || (desc != null && desc.length() > 0);
+        if (node.isClickable() || node.isEditable() || hasText) {
+            Rect r = new Rect();
+            node.getBoundsInScreen(r);
+            if (r.width() > 0 && r.height() > 0) {
+                JSONObject o = new JSONObject();
+                String id = node.getViewIdResourceName();
+                if (id != null && !id.isEmpty()) o.put("id", id);
+                if (txt != null && txt.length() > 0) {
+                    String s = txt.toString();
+                    o.put("text", s.length() > 100 ? s.substring(0, 100) : s);
+                }
+                if (desc != null && desc.length() > 0) {
+                    String s = desc.toString();
+                    o.put("desc", s.length() > 100 ? s.substring(0, 100) : s);
+                }
+                o.put("cx", r.centerX()).put("cy", r.centerY());
+                if (node.isClickable()) o.put("click", true);
+                if (node.isEditable()) o.put("edit", true);
+                out.put(o);
+            }
+        }
+        int n = node.getChildCount();
+        for (int i = 0; i < n && out.length() < 120; i++) {
+            collectInteractive(node.getChild(i), out);
+        }
+    }
+
+    public static JSONObject fillFormJson(String clickQuery, String text, boolean submit) {
+        JSONObject res = new JSONObject();
+        try {
+            if (sInstance == null) {
+                return res.put("status", "error").put("message", "AccessibilityService not connected");
+            }
+            if (clickQuery != null && !clickQuery.trim().isEmpty()) {
+                JSONObject clk = clickNodeByQuery(clickQuery.trim());
+                if (!"ok".equals(clk.optString("status"))) return clk;
+            }
+            long deadline = android.os.SystemClock.uptimeMillis() + 3000L;
+            JSONObject typed = null;
+            while (android.os.SystemClock.uptimeMillis() < deadline) {
+                typed = inputTextGlobal(text, null);
+                if ("ok".equals(typed.optString("status"))) break;
+                try { Thread.sleep(30L); } catch (InterruptedException ignored) { break; }
+            }
+            if (typed == null || !"ok".equals(typed.optString("status"))) {
+                return typed != null ? typed : res.put("status", "error").put("message", "Editable input timeout");
+            }
+            boolean submitted = false;
+            if (submit) {
+                submitted = submitFocusedInput();
+            }
+            return res.put("status", "ok")
+                .put("length", text != null ? text.length() : 0)
+                .put("submitted", submitted);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
     }
 }
