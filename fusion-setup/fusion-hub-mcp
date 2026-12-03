@@ -196,7 +196,7 @@ const TOOLS = [
                         'ui_click_node', 'ui_long_click', 'ui_click_wait', 'ui_type', 'ui_paste', 'ui_last_toast', 'ui_submit', 'ui_fill_form', 'ui_scroll', 'ipc_batch', 'self_heal_perms', 'canvas_switch', 'display',
                         'tab_read', 'tab_wait_text', 'pane', 'status_get', 'sys_info', 'sys_control',
                         'app_list', 'app_current', 'app_home_termux', 'app_launch', 'app_launch_wait', 'app_usage', 'pkg_info', 'pkg_force_stop',
-                        'intent_open', 'broadcast', 'notif_list', 'notif_dismiss', 'notif_reply', 'wait_notif',
+                        'intent_open', 'broadcast', 'notif_list', 'notif_dismiss', 'notif_reply', 'notif_action', 'wait_notif',
                         'priv_exec', 'priv_fast', 'net_toggle', 'flashlight', 'media_ctrl', 'wifi_info',
                         'media_scan', 'file_open', 'tts_speak', 'screen_wake', 'keep_awake', 'key_event', 'location_get',
                         'contacts_search', 'calendar_list', 'alarm_set', 'wallpaper_set',

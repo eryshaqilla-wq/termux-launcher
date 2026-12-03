@@ -1802,6 +1802,15 @@ public class TermuxIpcServer {
                                     .replyToNotification(keyOrPkg, replyText).toString() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
+                            } else if (strTrim.startsWith("NOTIF_ACTION ")) {
+                                String payload = strTrim.substring(13);
+                                int sep = payload.indexOf('|');
+                                String keyOrPkg = sep > 0 ? payload.substring(0, sep).trim() : payload.trim();
+                                String actionTitle = sep > 0 ? payload.substring(sep + 1).trim() : "";
+                                outputStream.write((com.termux.launcherctl.LauncherCtlNotificationListener
+                                    .triggerNotificationAction(keyOrPkg, actionTitle).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
                             } else if (strTrim.startsWith("TTS_SPEAK ")) {
                                 TermuxActivity act = TermuxIpcServer.getActivity();
                                 final String text = strTrim.substring(10).trim();

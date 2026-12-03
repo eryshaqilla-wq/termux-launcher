@@ -567,6 +567,43 @@ public class LauncherCtlNotificationListener extends NotificationListenerService
         return null;
     }
 
+    @NonNull
+    public static org.json.JSONObject triggerNotificationAction(@NonNull String keyOrPkg, @NonNull String actionTitle) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            LauncherCtlNotificationListener listener = activeInstance;
+            if (listener == null) {
+                return res.put("status", "error").put("message", "NotificationListener not connected");
+            }
+            StatusBarNotification[] active = listener.getActiveNotifications();
+            if (active == null) {
+                return res.put("status", "error").put("message", "No active notifications");
+            }
+            String needle = actionTitle.trim().toLowerCase(java.util.Locale.ROOT);
+            for (StatusBarNotification sbn : active) {
+                if (sbn == null || sbn.getNotification() == null) continue;
+                if (!keyOrPkg.equals(sbn.getKey()) && !keyOrPkg.equals(sbn.getPackageName())) continue;
+                Notification.Action[] acts = sbn.getNotification().actions;
+                if (acts == null) continue;
+                for (Notification.Action act : acts) {
+                    if (act == null || act.title == null || act.actionIntent == null) continue;
+                    String title = act.title.toString();
+                    if (needle.isEmpty() || title.toLowerCase(java.util.Locale.ROOT).contains(needle)) {
+                        act.actionIntent.send();
+                        return res.put("status", "ok")
+                            .put("key", sbn.getKey())
+                            .put("package", sbn.getPackageName())
+                            .put("action", title);
+                    }
+                }
+            }
+            return res.put("status", "error").put("message", "Action not found: " + actionTitle);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
     /**
      * One row per distinct message in a notification, or none when it is noise.
      *
