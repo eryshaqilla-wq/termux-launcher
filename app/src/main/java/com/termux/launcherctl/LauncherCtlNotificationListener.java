@@ -509,6 +509,64 @@ public class LauncherCtlNotificationListener extends NotificationListenerService
         }
     }
 
+    @NonNull
+    public static org.json.JSONObject replyToNotification(@NonNull String keyOrPkg, @NonNull String replyText) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            LauncherCtlNotificationListener listener = activeInstance;
+            if (listener == null) {
+                return res.put("status", "error").put("message", "NotificationListener not connected");
+            }
+            StatusBarNotification[] active = listener.getActiveNotifications();
+            if (active == null) {
+                return res.put("status", "error").put("message", "No active notifications");
+            }
+            StatusBarNotification targetSbn = null;
+            for (StatusBarNotification sbn : active) {
+                if (sbn == null || sbn.getNotification() == null) continue;
+                if (keyOrPkg.equals(sbn.getKey()) || keyOrPkg.equals(sbn.getPackageName())) {
+                    if (findReplyAction(sbn.getNotification()) != null) {
+                        targetSbn = sbn;
+                        if (keyOrPkg.equals(sbn.getKey())) break;
+                    }
+                }
+            }
+            if (targetSbn == null) {
+                return res.put("status", "error").put("message", "No replyable notification found for: " + keyOrPkg);
+            }
+            Notification.Action action = findReplyAction(targetSbn.getNotification());
+            android.app.RemoteInput[] inputs = action != null ? action.getRemoteInputs() : null;
+            if (action == null || inputs == null || inputs.length == 0 || action.actionIntent == null) {
+                return res.put("status", "error").put("message", "Reply action unavailable");
+            }
+            Intent intent = new Intent();
+            Bundle bundle = new Bundle();
+            for (android.app.RemoteInput ri : inputs) {
+                bundle.putCharSequence(ri.getResultKey(), replyText);
+            }
+            android.app.RemoteInput.addResultsToIntent(inputs, intent, bundle);
+            action.actionIntent.send(listener, 0, intent);
+            return res.put("status", "ok")
+                .put("key", targetSbn.getKey())
+                .put("package", targetSbn.getPackageName())
+                .put("length", replyText.length());
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    @Nullable
+    private static Notification.Action findReplyAction(@NonNull Notification notification) {
+        if (notification.actions == null) return null;
+        for (Notification.Action act : notification.actions) {
+            if (act != null && act.getRemoteInputs() != null && act.getRemoteInputs().length > 0) {
+                return act;
+            }
+        }
+        return null;
+    }
+
     /**
      * One row per distinct message in a notification, or none when it is noise.
      *

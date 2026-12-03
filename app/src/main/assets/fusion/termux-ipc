@@ -17,6 +17,10 @@ fi
 
 send_cmd() {
     local payload="$1"
+    if [ -z "${FUSION_REMOTE:-}" ] && command -v termux-ipc-fast >/dev/null 2>&1; then
+        termux-ipc-fast "$payload"
+        return $?
+    fi
     local py_cmd=""
     if command -v python3 >/dev/null 2>&1; then
         py_cmd="python3"
@@ -52,7 +56,7 @@ if remote:
 payload = raw_cmd.encode() + b'\n'
 targets = ['\0termux_ipc', '/var/tmp/termux_ipc.sock', '/tmp/termux_ipc.sock']
 upper_cmd = raw_cmd.strip().upper()
-long_cmds = ('WAIT_NOTIF', 'CLIP_WAIT', 'PRIV_EXEC', 'PRIV_FAST', 'PKG_FORCE_STOP', 'NET_TOGGLE', 'SCREENSHOT', 'UI_WAIT', 'UI_CLICK_WAIT', 'UI_SCROLL_FIND', 'IPC_BATCH', 'SELF_HEAL_PERMS', 'UI_FILL_FORM', 'APP_LAUNCH_WAIT', 'TAB_WAIT_TEXT')
+long_cmds = ('WAIT_NOTIF', 'CLIP_WAIT', 'PRIV_EXEC', 'PRIV_FAST', 'PKG_FORCE_STOP', 'NET_TOGGLE', 'SCREENSHOT', 'UI_WAIT', 'UI_WAIT_GONE', 'UI_CLICK_WAIT', 'UI_SCROLL_FIND', 'IPC_BATCH', 'SELF_HEAL_PERMS', 'UI_FILL_FORM', 'APP_LAUNCH_WAIT', 'TAB_WAIT_TEXT')
 sock_timeout = float(os.environ.get('FUSION_IPC_TIMEOUT', '65.0' if upper_cmd.startswith(long_cmds) else '5.0'))
 resp = ''
 for target in targets:

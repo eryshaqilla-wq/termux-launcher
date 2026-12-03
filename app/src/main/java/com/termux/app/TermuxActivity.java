@@ -28492,6 +28492,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             if (pm != null) {
                 res.put("screenInteractive", pm.isInteractive());
             }
+            android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+            if (km != null) {
+                res.put("deviceLocked", km.isKeyguardLocked());
+            }
             try {
                 res.put("brightness", android.provider.Settings.System.getInt(
                     getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS));

@@ -236,22 +236,52 @@ public class LockAccessibilityService extends AccessibilityService {
 
     private static AccessibilityNodeInfo findNode(AccessibilityNodeInfo node, String needle, boolean byId) {
         if (node == null || needle.isEmpty()) return null;
+        boolean exact = !byId && needle.startsWith("exact:");
+        String target = exact ? needle.substring(6).trim() : needle;
+        AccessibilityNodeInfo[] fallback = new AccessibilityNodeInfo[1];
+        AccessibilityNodeInfo preferred = findNodeRecursive(node, target, byId, exact, fallback);
+        return preferred != null ? preferred : fallback[0];
+    }
+
+    private static AccessibilityNodeInfo findNodeRecursive(AccessibilityNodeInfo node, String needle,
+                                                           boolean byId, boolean exact,
+                                                           AccessibilityNodeInfo[] fallback) {
+        if (node == null || needle.isEmpty() || !node.isVisibleToUser()) return null;
+        boolean matched = false;
         if (byId) {
             String id = node.getViewIdResourceName();
-            if (id != null && (id.equals(needle) || id.endsWith(":id/" + needle))) return node;
+            matched = id != null && (id.equals(needle) || id.endsWith(":id/" + needle));
         } else {
-            String lower = needle.toLowerCase(java.util.Locale.ROOT);
             CharSequence txt = node.getText();
-            if (txt != null && txt.toString().toLowerCase(java.util.Locale.ROOT).contains(lower)) return node;
             CharSequence desc = node.getContentDescription();
-            if (desc != null && desc.toString().toLowerCase(java.util.Locale.ROOT).contains(lower)) return node;
+            if (exact) {
+                matched = (txt != null && needle.equalsIgnoreCase(txt.toString().trim()))
+                    || (desc != null && needle.equalsIgnoreCase(desc.toString().trim()));
+            } else {
+                String lower = needle.toLowerCase(java.util.Locale.ROOT);
+                matched = (txt != null && txt.toString().toLowerCase(java.util.Locale.ROOT).contains(lower))
+                    || (desc != null && desc.toString().toLowerCase(java.util.Locale.ROOT).contains(lower));
+            }
+        }
+        if (matched) {
+            if (byId || exact || hasClickableAncestor(node)) return node;
+            if (fallback[0] == null) fallback[0] = node;
         }
         int n = node.getChildCount();
         for (int i = 0; i < n; i++) {
-            AccessibilityNodeInfo hit = findNode(node.getChild(i), needle, byId);
+            AccessibilityNodeInfo hit = findNodeRecursive(node.getChild(i), needle, byId, exact, fallback);
             if (hit != null) return hit;
         }
         return null;
+    }
+
+    private static boolean hasClickableAncestor(AccessibilityNodeInfo node) {
+        AccessibilityNodeInfo cur = node;
+        for (int i = 0; i < 4 && cur != null; i++) {
+            if (cur.isClickable()) return true;
+            cur = cur.getParent();
+        }
+        return false;
     }
 
     private static AccessibilityNodeInfo findFirstEditable(AccessibilityNodeInfo node) {
@@ -728,5 +758,37 @@ public class LockAccessibilityService extends AccessibilityService {
                 .put("timeMs", sLastToastTimeMs);
         } catch (Exception ignored) {}
         return res;
+    }
+
+    public static JSONObject waitForNodeGoneJson(String rawQuery, long timeoutMs) {
+        JSONObject res = new JSONObject();
+        try {
+            if (sInstance == null) {
+                return res.put("status", "error").put("message", "AccessibilityService not connected");
+            }
+            long start = android.os.SystemClock.uptimeMillis();
+            long deadline = start + Math.max(200L, Math.min(timeoutMs, 15000L));
+            while (true) {
+                JSONObject found = findNodesJson(rawQuery);
+                if ("ok".equals(found.optString("status")) && found.optInt("count", 0) == 0) {
+                    return res.put("status", "ok")
+                        .put("query", rawQuery)
+                        .put("elapsedMs", android.os.SystemClock.uptimeMillis() - start);
+                }
+                if (android.os.SystemClock.uptimeMillis() >= deadline) {
+                    return res.put("status", "timeout")
+                        .put("query", rawQuery)
+                        .put("elapsedMs", android.os.SystemClock.uptimeMillis() - start);
+                }
+                try {
+                    Thread.sleep(40L);
+                } catch (InterruptedException e) {
+                    return res.put("status", "error").put("message", "Interrupted");
+                }
+            }
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
     }
 }

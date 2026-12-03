@@ -1773,6 +1773,35 @@ public class TermuxIpcServer {
                                     .lastToastJson().toString() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
+                            } else if (strTrim.startsWith("UI_WAIT_GONE ")) {
+                                String rem = strTrim.substring(13).trim();
+                                int lastSp = rem.lastIndexOf(' ');
+                                String query = rem;
+                                long timeoutMs = 5000L;
+                                if (lastSp > 0) {
+                                    try {
+                                        timeoutMs = Long.parseLong(rem.substring(lastSp + 1).trim());
+                                        query = rem.substring(0, lastSp).trim();
+                                    } catch (NumberFormatException ignored) {}
+                                }
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService
+                                    .waitForNodeGoneJson(query, timeoutMs).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("NOTIF_REPLY ")) {
+                                String payload = strTrim.substring(12);
+                                int sep = payload.indexOf('|');
+                                if (sep <= 0) {
+                                    outputStream.write("{\"status\":\"error\",\"message\":\"Usage: NOTIF_REPLY <key_or_pkg>|<text>\"}\n".getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                String keyOrPkg = payload.substring(0, sep).trim();
+                                String replyText = payload.substring(sep + 1);
+                                outputStream.write((com.termux.launcherctl.LauncherCtlNotificationListener
+                                    .replyToNotification(keyOrPkg, replyText).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
                             } else if (strTrim.startsWith("TTS_SPEAK ")) {
                                 TermuxActivity act = TermuxIpcServer.getActivity();
                                 final String text = strTrim.substring(10).trim();
