@@ -1953,6 +1953,7 @@ public class TermuxIpcServer {
                                 TermuxActivity act = TermuxIpcServer.getActivity();
                                 runOnUiJson(act, outputStream, () -> act.appHomeTermuxIpc());
                                 continue;
+                            } else if ((strTrim.equalsIgnoreCase("KEYBOARD_SHOW") || strTrim.equalsIgnoreCase("SHOW")) && (activity = TermuxIpcServer.getActivity()) != null) {
                                 activity.runOnUiThread(new KeyboardRunnable(activity, 3));
                             } else {
                                 FusionWebViewDispatcher.dispatch(strTrim);
