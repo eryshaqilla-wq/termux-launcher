@@ -573,4 +573,74 @@ public class LockAccessibilityService extends AccessibilityService {
             return res;
         }
     }
+
+    public static JSONObject scrollAndFindJson(String query, int maxSwipes, String dir) {
+        JSONObject res = new JSONObject();
+        try {
+            if (sInstance == null) {
+                return res.put("status", "error").put("message", "AccessibilityService not connected");
+            }
+            int limit = Math.max(1, Math.min(maxSwipes, 12));
+            for (int i = 0; i <= limit; i++) {
+                JSONObject found = findNodesJson(query);
+                if ("ok".equals(found.optString("status")) && found.optInt("count", 0) > 0) {
+                    found.put("swipes", i);
+                    return found;
+                }
+                if (i == limit) break;
+                scrollActiveWindow(dir);
+                try { Thread.sleep(320L); } catch (InterruptedException ignored) { break; }
+            }
+            return res.put("status", "not_found").put("query", query).put("swipes", limit);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    public static JSONObject longClickByQuery(String rawQuery) {
+        JSONObject res = new JSONObject();
+        try {
+            LockAccessibilityService service = sInstance;
+            if (service == null) {
+                return res.put("status", "error").put("message", "AccessibilityService not connected");
+            }
+            String q = rawQuery == null ? "" : rawQuery.trim();
+            String[] coords = q.split("\\s+");
+            if (coords.length == 2 && !q.startsWith("id:") && !q.startsWith("text:")) {
+                try {
+                    float x = Float.parseFloat(coords[0]);
+                    float y = Float.parseFloat(coords[1]);
+                    boolean ok = dispatchSwipe(x, y, x, y, 600L);
+                    return res.put("status", ok ? "ok" : "error")
+                        .put("method", "gestureLongPress").put("x", x).put("y", y);
+                } catch (NumberFormatException ignored) {}
+            }
+            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            if (root == null) {
+                return res.put("status", "error").put("message", "No active window root");
+            }
+            boolean byId = q.startsWith("id:");
+            String needle = byId ? q.substring(3).trim() : (q.startsWith("text:") ? q.substring(5).trim() : q);
+            AccessibilityNodeInfo match = findNode(root, needle, byId);
+            if (match == null) {
+                return res.put("status", "error").put("message", "Node not found: " + rawQuery);
+            }
+            AccessibilityNodeInfo target = match;
+            while (target != null && !target.isLongClickable()) {
+                target = target.getParent();
+            }
+            if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
+                return res.put("status", "ok").put("method", "actionLongClick").put("query", rawQuery);
+            }
+            Rect r = new Rect();
+            match.getBoundsInScreen(r);
+            boolean ok = dispatchSwipe(r.centerX(), r.centerY(), r.centerX(), r.centerY(), 600L);
+            return res.put("status", ok ? "ok" : "error")
+                .put("method", "gestureLongPress").put("x", r.centerX()).put("y", r.centerY());
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
 }

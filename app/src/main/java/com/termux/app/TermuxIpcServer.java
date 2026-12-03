@@ -1886,7 +1886,50 @@ public class TermuxIpcServer {
                                 outputStream.write((jsonRef.get() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
-                            } else if ((strTrim.equalsIgnoreCase("KEYBOARD_SHOW") || strTrim.equalsIgnoreCase("SHOW")) && (activity = TermuxIpcServer.getActivity()) != null) {
+                            } else if (strTrim.startsWith("SCREENSHOT_B64 ") || strTrim.equalsIgnoreCase("SCREENSHOT_B64")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                if (act == null) {
+                                    outputStream.write("{\"status\":\"error\",\"message\":\"TermuxActivity not available\"}\n".getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                float scale = 0.5f;
+                                if (strTrim.length() > 14) {
+                                    try { scale = Float.parseFloat(strTrim.substring(14).trim()); } catch (NumberFormatException ignored) {}
+                                }
+                                final float fScale = scale;
+                                final AtomicReference<String> jsonRef = new AtomicReference<>("{\"status\":\"error\",\"message\":\"Timeout\"}");
+                                final CountDownLatch latch = new CountDownLatch(1);
+                                act.runOnUiThread(() -> act.captureScreenshotBase64(fScale, 75, jo -> {
+                                    jsonRef.set(jo.toString());
+                                    latch.countDown();
+                                }));
+                                try { latch.await(3, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                                outputStream.write((jsonRef.get() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("UI_SCROLL_FIND ")) {
+                                String[] parts = strTrim.substring(15).split("\\|", 3);
+                                String q = parts[0].trim();
+                                int maxSwipes = 6;
+                                if (parts.length >= 2) {
+                                    try { maxSwipes = Integer.parseInt(parts[1].trim()); } catch (NumberFormatException ignored) {}
+                                }
+                                String dir = parts.length == 3 ? parts[2].trim() : "down";
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService
+                                    .scrollAndFindJson(q, maxSwipes, dir).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("UI_LONG_CLICK ")) {
+                                String query = strTrim.substring(14).trim();
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService
+                                    .longClickByQuery(query).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("APP_HOME_TERMUX")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                runOnUiJson(act, outputStream, () -> act.appHomeTermuxIpc());
+                                continue;
                                 activity.runOnUiThread(new KeyboardRunnable(activity, 3));
                             } else {
                                 FusionWebViewDispatcher.dispatch(strTrim);

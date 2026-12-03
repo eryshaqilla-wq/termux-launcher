@@ -28075,32 +28075,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     void captureScreenshotToFile(@NonNull String path, float scale, int quality,
                                  @NonNull java.util.function.Consumer<org.json.JSONObject> callback) {
-        org.json.JSONObject errRes = new org.json.JSONObject();
-        android.view.Window win = getWindow();
-        if (win == null || win.getDecorView() == null) {
-            try { errRes.put("status", "error").put("message", "Window not available"); } catch (Exception ignored) {}
-            callback.accept(errRes);
-            return;
-        }
-        android.view.View decor = win.getDecorView();
-        int rawW = decor.getWidth();
-        int rawH = decor.getHeight();
-        if (rawW <= 0 || rawH <= 0) {
-            try { errRes.put("status", "error").put("message", "Window not laid out"); } catch (Exception ignored) {}
-            callback.accept(errRes);
-            return;
-        }
-        float clampedScale = Math.max(0.15f, Math.min(1.0f, scale));
-        int w = Math.max(1, Math.round(rawW * clampedScale));
-        int h = Math.max(1, Math.round(rawH * clampedScale));
         int clampedQuality = Math.max(30, Math.min(100, quality));
-        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
-            w, h, android.graphics.Bitmap.Config.ARGB_8888);
-        java.util.function.Consumer<Boolean> saveBitmap = success -> {
+        captureBitmapInternal(scale, (bmp, errMsg) -> {
             org.json.JSONObject res = new org.json.JSONObject();
-            if (!success) {
-                bmp.recycle();
-                try { res.put("status", "error").put("message", "PixelCopy failed"); } catch (Exception ignored) {}
+            if (bmp == null) {
+                try { res.put("status", "error").put("message", errMsg); } catch (Exception ignored) {}
                 callback.accept(res);
                 return;
             }
@@ -28116,26 +28095,82 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
                     bmp.compress(fmt, clampedQuality, fos);
                 }
-                res.put("status", "ok");
-                res.put("path", outFile.getAbsolutePath());
-                res.put("width", w);
-                res.put("height", h);
+                res.put("status", "ok")
+                    .put("path", outFile.getAbsolutePath())
+                    .put("width", bmp.getWidth())
+                    .put("height", bmp.getHeight());
             } catch (Exception e) {
                 try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
             } finally {
                 bmp.recycle();
             }
             callback.accept(res);
-        };
+        });
+    }
+
+    /** IPC Helper: Captures the window directly to an in-memory Base64 JPEG string (0 disk I/O). */
+    void captureScreenshotBase64(float scale, int quality,
+                                  @NonNull java.util.function.Consumer<org.json.JSONObject> callback) {
+        int clampedQuality = Math.max(30, Math.min(100, quality));
+        captureBitmapInternal(scale, (bmp, errMsg) -> {
+            org.json.JSONObject res = new org.json.JSONObject();
+            if (bmp == null) {
+                try { res.put("status", "error").put("message", errMsg); } catch (Exception ignored) {}
+                callback.accept(res);
+                return;
+            }
+            try {
+                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, clampedQuality, baos);
+                String b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP);
+                res.put("status", "ok")
+                    .put("mime", "image/jpeg")
+                    .put("width", bmp.getWidth())
+                    .put("height", bmp.getHeight())
+                    .put("bytes", baos.size())
+                    .put("base64", b64);
+            } catch (Exception e) {
+                try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            } finally {
+                bmp.recycle();
+            }
+            callback.accept(res);
+        });
+    }
+
+    private void captureBitmapInternal(float scale,
+                                       @NonNull java.util.function.BiConsumer<android.graphics.Bitmap, String> callback) {
+        android.view.Window win = getWindow();
+        if (win == null || win.getDecorView() == null) {
+            callback.accept(null, "Window not available");
+            return;
+        }
+        android.view.View decor = win.getDecorView();
+        int rawW = decor.getWidth();
+        int rawH = decor.getHeight();
+        if (rawW <= 0 || rawH <= 0) {
+            callback.accept(null, "Window not laid out");
+            return;
+        }
+        float clampedScale = Math.max(0.15f, Math.min(1.0f, scale));
+        int w = Math.max(1, Math.round(rawW * clampedScale));
+        int h = Math.max(1, Math.round(rawH * clampedScale));
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+            w, h, android.graphics.Bitmap.Config.ARGB_8888);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            android.view.PixelCopy.request(win, bmp,
-                copyResult -> saveBitmap.accept(copyResult == android.view.PixelCopy.SUCCESS),
-                new Handler(Looper.getMainLooper()));
+            android.view.PixelCopy.request(win, bmp, copyResult -> {
+                if (copyResult == android.view.PixelCopy.SUCCESS) {
+                    callback.accept(bmp, null);
+                } else {
+                    bmp.recycle();
+                    callback.accept(null, "PixelCopy failed");
+                }
+            }, new Handler(Looper.getMainLooper()));
         } else {
             android.graphics.Canvas c = new android.graphics.Canvas(bmp);
             c.scale(clampedScale, clampedScale);
             decor.draw(c);
-            saveBitmap.accept(true);
+            callback.accept(bmp, null);
         }
     }
 
@@ -29186,6 +29221,23 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
         try { res.put("status", "error").put("message", "Interrupted"); } catch (Exception ignored) {}
         return res;
+    }
+
+    /** IPC Helper: Brings TermuxActivity directly to foreground without PackageManager query. */
+    @NonNull
+    org.json.JSONObject appHomeTermuxIpc() {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            android.content.Intent i = new android.content.Intent(this, TermuxActivity.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                    | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(i);
+            return res.put("status", "ok").put("package", getPackageName());
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
     }
 
     /**
