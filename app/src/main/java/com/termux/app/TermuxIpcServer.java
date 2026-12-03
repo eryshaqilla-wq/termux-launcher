@@ -1835,6 +1835,57 @@ public class TermuxIpcServer {
                                 outputStream.write((act.tabWaitTextJson(target, needle, timeoutMs).toString() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
+                            } else if (strTrim.equalsIgnoreCase("APP_CURRENT")) {
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService
+                                    .currentPackageJson().toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("UI_TEXTS")) {
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService
+                                    .extractVisibleTextsJson().toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("UI_CLICK_WAIT ")) {
+                                String[] parts = strTrim.substring(14).split("\\|", 3);
+                                String clickQ = parts[0].trim();
+                                String waitQ = parts.length >= 2 ? parts[1].trim() : "";
+                                long timeoutMs = 5000L;
+                                if (parts.length == 3) {
+                                    try { timeoutMs = Long.parseLong(parts[2].trim()); } catch (NumberFormatException ignored) {}
+                                }
+                                outputStream.write((com.termux.app.launcher.LockAccessibilityService
+                                    .clickAndWaitJson(clickQ, waitQ, timeoutMs).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("SCREENSHOT_FAST ") || strTrim.equalsIgnoreCase("SCREENSHOT_FAST")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                if (act == null) {
+                                    outputStream.write("{\"status\":\"error\",\"message\":\"TermuxActivity not available\"}\n".getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                String rem = strTrim.length() > 15 ? strTrim.substring(15).trim() : "";
+                                String outPath = "/sdcard/ss_fast.jpg";
+                                float scale = 0.5f;
+                                if (!rem.isEmpty()) {
+                                    String[] parts = rem.split("\\s+");
+                                    outPath = parts[0];
+                                    if (parts.length > 1) {
+                                        try { scale = Float.parseFloat(parts[1]); } catch (NumberFormatException ignored) {}
+                                    }
+                                }
+                                final String fPath = outPath;
+                                final float fScale = scale;
+                                final AtomicReference<String> jsonRef = new AtomicReference<>("{\"status\":\"error\",\"message\":\"Timeout\"}");
+                                final CountDownLatch latch = new CountDownLatch(1);
+                                act.runOnUiThread(() -> act.captureScreenshotToFile(fPath, fScale, 75, jo -> {
+                                    jsonRef.set(jo.toString());
+                                    latch.countDown();
+                                }));
+                                try { latch.await(3, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                                outputStream.write((jsonRef.get() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
                             } else if ((strTrim.equalsIgnoreCase("KEYBOARD_SHOW") || strTrim.equalsIgnoreCase("SHOW")) && (activity = TermuxIpcServer.getActivity()) != null) {
                                 activity.runOnUiThread(new KeyboardRunnable(activity, 3));
                             } else {

@@ -28070,6 +28070,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     /** IPC Helper: Captures the Activity window to an image file via PixelCopy (or View draw fallback). */
     void captureScreenshotToFile(@NonNull String path,
                                  @NonNull java.util.function.Consumer<org.json.JSONObject> callback) {
+        captureScreenshotToFile(path, 1.0f, 92, callback);
+    }
+
+    void captureScreenshotToFile(@NonNull String path, float scale, int quality,
+                                 @NonNull java.util.function.Consumer<org.json.JSONObject> callback) {
         org.json.JSONObject errRes = new org.json.JSONObject();
         android.view.Window win = getWindow();
         if (win == null || win.getDecorView() == null) {
@@ -28078,13 +28083,17 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             return;
         }
         android.view.View decor = win.getDecorView();
-        int w = decor.getWidth();
-        int h = decor.getHeight();
-        if (w <= 0 || h <= 0) {
+        int rawW = decor.getWidth();
+        int rawH = decor.getHeight();
+        if (rawW <= 0 || rawH <= 0) {
             try { errRes.put("status", "error").put("message", "Window not laid out"); } catch (Exception ignored) {}
             callback.accept(errRes);
             return;
         }
+        float clampedScale = Math.max(0.15f, Math.min(1.0f, scale));
+        int w = Math.max(1, Math.round(rawW * clampedScale));
+        int h = Math.max(1, Math.round(rawH * clampedScale));
+        int clampedQuality = Math.max(30, Math.min(100, quality));
         android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
             w, h, android.graphics.Bitmap.Config.ARGB_8888);
         java.util.function.Consumer<Boolean> saveBitmap = success -> {
@@ -28105,7 +28114,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                         ? android.graphics.Bitmap.CompressFormat.JPEG
                         : android.graphics.Bitmap.CompressFormat.PNG;
                 try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
-                    bmp.compress(fmt, 92, fos);
+                    bmp.compress(fmt, clampedQuality, fos);
                 }
                 res.put("status", "ok");
                 res.put("path", outFile.getAbsolutePath());
@@ -28124,6 +28133,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 new Handler(Looper.getMainLooper()));
         } else {
             android.graphics.Canvas c = new android.graphics.Canvas(bmp);
+            c.scale(clampedScale, clampedScale);
             decor.draw(c);
             saveBitmap.accept(true);
         }

@@ -497,4 +497,80 @@ public class LockAccessibilityService extends AccessibilityService {
             return res;
         }
     }
+
+    public static JSONObject currentPackageJson() {
+        JSONObject res = new JSONObject();
+        try {
+            if (sInstance == null) {
+                return res.put("status", "error").put("message", "AccessibilityService not connected");
+            }
+            String pkg = sLastPackage;
+            if (pkg == null || pkg.isEmpty()) {
+                AccessibilityNodeInfo root = sInstance.getRootInActiveWindow();
+                if (root != null && root.getPackageName() != null) {
+                    pkg = root.getPackageName().toString();
+                    sLastPackage = pkg;
+                }
+            }
+            return res.put("status", "ok")
+                .put("package", pkg != null ? pkg : "")
+                .put("lastChangeMs", sLastWindowChangeMs);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    public static JSONObject extractVisibleTextsJson() {
+        JSONObject res = new JSONObject();
+        try {
+            LockAccessibilityService service = sInstance;
+            if (service == null) {
+                return res.put("status", "error").put("message", "AccessibilityService not connected");
+            }
+            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            if (root == null) {
+                return res.put("status", "error").put("message", "No active window root");
+            }
+            java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+            collectTexts(root, set);
+            JSONArray arr = new JSONArray();
+            for (String s : set) arr.put(s);
+            CharSequence pkg = root.getPackageName();
+            return res.put("status", "ok")
+                .put("package", pkg != null ? pkg.toString() : "")
+                .put("count", arr.length())
+                .put("texts", arr);
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
+
+    private static void collectTexts(AccessibilityNodeInfo node, java.util.Set<String> out) {
+        if (node == null || out.size() >= 150 || !node.isVisibleToUser()) return;
+        CharSequence txt = node.getText();
+        if (txt != null && txt.length() > 0) out.add(txt.toString().trim());
+        CharSequence desc = node.getContentDescription();
+        if (desc != null && desc.length() > 0) out.add(desc.toString().trim());
+        int n = node.getChildCount();
+        for (int i = 0; i < n && out.size() < 150; i++) {
+            collectTexts(node.getChild(i), out);
+        }
+    }
+
+    public static JSONObject clickAndWaitJson(String clickQuery, String waitQuery, long timeoutMs) {
+        JSONObject res = new JSONObject();
+        try {
+            JSONObject clk = clickNodeByQuery(clickQuery);
+            if (!"ok".equals(clk.optString("status"))) return clk;
+            if (waitQuery == null || waitQuery.trim().isEmpty()) return clk;
+            JSONObject waited = waitForNodeJson(waitQuery.trim(), timeoutMs);
+            waited.put("clicked", clickQuery);
+            return waited;
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
+        }
+    }
 }
