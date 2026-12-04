@@ -302,58 +302,6 @@ public final class FusionDeviceControlHelper {
         }
     }
 
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
-            return r;
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
     public static JSONObject screenshotVirtualDisplay(int displayId, String outPath) {
         VirtualDisplayHolder h = VIRTUAL_DISPLAYS.get(displayId);
         if (h == null) return err("VirtualDisplay not found: " + displayId);
@@ -409,58 +357,6 @@ public final class FusionDeviceControlHelper {
         }
     }
 
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
-            return r;
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
     // -------------------------------------------------------------------------
     // 2. Stealth Screen & Lock Control
     // -------------------------------------------------------------------------
@@ -503,58 +399,6 @@ public final class FusionDeviceControlHelper {
         }
     }
 
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
-            return r;
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
     public static JSONObject unlockScreen(Context ctx, String pin, PrivExecutor priv) {
         if (!isRootAvailable(priv)) return rootRequiredError("SCREEN_UNLOCK");
         try {
@@ -571,58 +415,6 @@ public final class FusionDeviceControlHelper {
                 KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
                 r.put("locked_after", km != null && km.isKeyguardLocked());
             }
-            return r;
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
             return r;
         } catch (Throwable t) {
             return err(t.getMessage());
@@ -654,58 +446,6 @@ public final class FusionDeviceControlHelper {
                 sms.sendTextMessage(number.trim(), null, message, null, null);
             }
             return new JSONObject().put("status", "ok").put("to", number.trim()).put("parts", parts.size());
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
-            return r;
         } catch (Throwable t) {
             return err(t.getMessage());
         }
@@ -749,58 +489,6 @@ public final class FusionDeviceControlHelper {
         }
     }
 
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
-            return r;
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
     public static JSONObject dialCall(Context ctx, String number) {
         if (ctx == null) return err("No context");
         if (number == null || !PHONE_PATTERN.matcher(number.trim()).matches()) return err("Invalid phone number");
@@ -809,58 +497,6 @@ public final class FusionDeviceControlHelper {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(intent);
             return new JSONObject().put("status", "ok").put("dialing", number.trim());
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
-            return r;
         } catch (Throwable t) {
             return err(t.getMessage());
         }
@@ -891,58 +527,6 @@ public final class FusionDeviceControlHelper {
         }
     }
 
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
-            return r;
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
     // -------------------------------------------------------------------------
     // 4. Audio, DND, Headless Camera & Screen Record
     // -------------------------------------------------------------------------
@@ -960,58 +544,6 @@ public final class FusionDeviceControlHelper {
              .put("alarm", am.getStreamVolume(AudioManager.STREAM_ALARM))
              .put("alarm_max", am.getStreamMaxVolume(AudioManager.STREAM_ALARM))
              .put("ringer_mode", am.getRingerMode());
-            return r;
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
             return r;
         } catch (Throwable t) {
             return err(t.getMessage());
@@ -1051,58 +583,6 @@ public final class FusionDeviceControlHelper {
         }
     }
 
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
-            return r;
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
     public static JSONObject setDnd(Context ctx, boolean enable, PrivExecutor priv) {
         try {
             if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -1118,58 +598,6 @@ public final class FusionDeviceControlHelper {
                 return priv.execFast("cmd notification set_dnd " + (enable ? "alarms" : "none"));
             }
             return err("DND policy access not granted");
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
-            return r;
         } catch (Throwable t) {
             return err(t.getMessage());
         }
@@ -1374,58 +802,6 @@ public final class FusionDeviceControlHelper {
         }
     }
 
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
-            return r;
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
     public static JSONObject freezeUserApp(Context ctx, String pkg, boolean freeze, PrivExecutor priv) {
         if (!isRootAvailable(priv)) return rootRequiredError("APP_FREEZE");
         if (!isValidPkg(pkg)) return err("Invalid package name");
@@ -1442,58 +818,6 @@ public final class FusionDeviceControlHelper {
             }
             String cmd = freeze ? ("pm disable-user --user 0 " + pkg) : ("pm enable " + pkg);
             return priv.execFast(cmd);
-        } catch (Throwable t) {
-            return err(t.getMessage());
-        }
-    }
-
-    public static JSONObject uidProxy(Context ctx, String action, String pkg, String proxyUrl, PrivExecutor priv) {
-        if (!isRootAvailable(priv)) return rootRequiredError("UID_PROXY");
-        String act = action == null ? "status" : action.trim().toLowerCase(Locale.ROOT);
-        if ("off".equals(act) || "reset".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -F FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -D OUTPUT -j FUSION_PROXY 2>/dev/null; " +
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "echo UID_PROXY_OFF"
-            );
-        }
-        if ("status".equals(act)) {
-            return priv.execFast(
-                "iptables -t nat -L FUSION_PROXY -n -v 2>/dev/null || echo NO_CHAIN; " +
-                "pgrep -af termux-tproxy-relay 2>/dev/null || echo NO_RELAY"
-            );
-        }
-        if (!"set".equals(act)) {
-            return err("Usage: UID_PROXY <set <pkg> <proxy_url> | off | status>");
-        }
-        if (!isValidPkg(pkg)) return err("Invalid package name");
-        if (proxyUrl == null || !PROXY_URL_PATTERN.matcher(proxyUrl.trim()).matches()) {
-            return err("Invalid proxy URL (expected http://[u:p@]host:port or socks5://[u:p@]host:port)");
-        }
-        if (CORE_PROTECTED_PACKAGES.contains(pkg)) {
-            return err("Blocked by safety guard: cannot proxy core package " + pkg);
-        }
-        try {
-            if (ctx == null) return err("No context");
-            int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
-            JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
-                "sleep 0.2; " +
-                "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
-                "iptables -t nat -F FUSION_PROXY; " +
-                "iptables -t nat -C OUTPUT -j FUSION_PROXY 2>/dev/null || iptables -t nat -I OUTPUT 1 -j FUSION_PROXY; " +
-                "iptables -t nat -A FUSION_PROXY -d 127.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 10.0.0.0/8 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 172.16.0.0/12 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -d 192.168.0.0/16 -j RETURN; " +
-                "iptables -t nat -A FUSION_PROXY -p tcp -m owner --uid-owner " + uid + " -j REDIRECT --to-ports 12345; " +
-                "echo UID_PROXY_ACTIVE:" + uid
-            );
-            r.put("package", pkg).put("uid", uid).put("listen_port", 12345);
-            return r;
         } catch (Throwable t) {
             return err(t.getMessage());
         }
