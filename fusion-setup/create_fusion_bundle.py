@@ -20,6 +20,16 @@ for candidate in ["/usr/local/bin/termux-ipc", "/project/termux-launcher/fusion-
 if ipc_source:
     shutil.copy2(ipc_source, os.path.join(BUNDLE_DIR, "bin/termux-ipc"))
 
+if os.path.exists("/usr/local/bin/termux-ipc-fast"):
+    shutil.copy2("/usr/local/bin/termux-ipc-fast", os.path.join(BUNDLE_DIR, "bin/termux-ipc-fast"))
+    os.chmod(os.path.join(BUNDLE_DIR, "bin/termux-ipc-fast"), 0o755)
+    print("✓ Added termux-ipc-fast C binary to bundle/bin")
+
+if os.path.exists("/usr/local/bin/android"):
+    shutil.copy2("/usr/local/bin/android", os.path.join(BUNDLE_DIR, "bin/android"))
+    os.chmod(os.path.join(BUNDLE_DIR, "bin/android"), 0o755)
+    print("✓ Added android macro CLI to bundle/bin")
+
 # Salin termux-ipc-bridge (Bridge untuk Droidspaces IPC)
 bridge_src = "/project/termux-launcher/fusion-setup/termux-ipc-bridge"
 if os.path.exists(bridge_src):

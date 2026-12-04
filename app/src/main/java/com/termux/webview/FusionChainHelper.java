@@ -44,6 +44,7 @@ public class FusionChainHelper {
         registerDynamicChain("iota", "IOTA Rebased Mainnet", "IOTA", 4218, true, new String[]{"iota.org", "iota.cafe", "magicsea", "iotabee", "tangle", "iota"});
         registerDynamicChain("substrate", "FLOP Devnet", "FLOP", 42, true, new String[]{"flop.network", "faucet.flop.network", "zkverify.io", "substrate"});
         registerDynamicChain("polkadot", "Polkadot Mainnet", "DOT", 0, true, new String[]{"polkadot.js.org", "polkadot.network", "subscan.io", "talisman.xyz", "subwallet.app", "kusama", "polkadot"});
+        registerDynamicChain("xpr", "XPR Network (Proton)", "XPR", 194, true, new String[]{"blastpad", "alcor.exchange/v/xpr", "xprnetwork", "metalx", "proton"});
     }
 
     public static void registerDynamicChain(String key, String name, String symbol, int chainId, boolean isNonEvm, String[] urlPatterns) {
@@ -193,7 +194,8 @@ public class FusionChainHelper {
         }
         return "solana".equals(k) || "sol".equals(k) || "tron".equals(k) || "trx".equals(k) ||
                "sui".equals(k) || "aptos".equals(k) || "apt".equals(k) || "iota".equals(k) ||
-               "substrate".equals(k) || "flop".equals(k) || "polkadot".equals(k) || "dot".equals(k);
+               "substrate".equals(k) || "flop".equals(k) || "polkadot".equals(k) || "dot".equals(k) ||
+               "xpr".equals(k) || "proton".equals(k);
     }
 
     public static boolean isNonEvmUrl(String url) {

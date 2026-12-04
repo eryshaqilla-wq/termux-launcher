@@ -78,6 +78,27 @@ public class FusionWebViewClient extends WebViewClient {
                     GhostBridgeInterface.handleDappChainDetected(evm, evmId);
                 }
             }
+            // Auto-inject chain-specific ghost_<chain>.user.js at page start (no APK rebuild needed for future chains)
+            String activeChainForScript = (autoChain != null) ? autoChain : ((ownerTab != null && ownerTab.mChainKey != null) ? ownerTab.mChainKey : FusionChainHelper.sCurrentChainKey);
+            if (activeChainForScript != null && !activeChainForScript.isEmpty() && !"evm".equalsIgnoreCase(activeChainForScript)) {
+                String[] scriptBases = new String[]{
+                    "/data/data/com.termux/files/home/wallet/scripts/ghost_" + activeChainForScript.toLowerCase() + ".user.js",
+                    "/root/wallet/scripts/ghost_" + activeChainForScript.toLowerCase() + ".user.js"
+                };
+                for (String sp : scriptBases) {
+                    java.io.File sf = new java.io.File(sp);
+                    if (sf.exists() && sf.canRead()) {
+                        try (java.io.FileInputStream fis = new java.io.FileInputStream(sf)) {
+                            byte[] buf = new byte[(int) Math.min(sf.length(), 524288)];
+                            int n = fis.read(buf);
+                            if (n > 0) {
+                                webView.evaluateJavascript(new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8), null);
+                            }
+                        } catch (Exception ignored) {}
+                        break;
+                    }
+                }
+            }
             // Selalu injeksikan script untuk semua tab (termasuk headless & background multi-worker)
             fusionWebViewManager.injectScripts(webView);
             FusionExtensionHelper.injectMatchingScripts(webView, url, "document_start");
@@ -385,6 +406,68 @@ public class FusionWebViewClient extends WebViewClient {
         }
 
         this.mCurrentUrl = url;
+
+        // Intercept XPR (esr:) and dynamic custom_schemes.json URIs -> forward to Ghost Daemon (127.0.0.1:3333)
+        boolean matchedCustomScheme = url.startsWith("esr:") || url.startsWith("ESR:");
+        String matchedMethod = "xpr_esr";
+        if (!matchedCustomScheme && !url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("file://") && !url.startsWith("about:") && !url.startsWith("javascript:") && !url.startsWith("chrome-extension://")) {
+            String[] schemeFiles = new String[]{"/data/data/com.termux/files/home/wallet/custom_schemes.json", "/root/wallet/custom_schemes.json"};
+            for (String sfPath : schemeFiles) {
+                java.io.File sf = new java.io.File(sfPath);
+                if (sf.exists() && sf.canRead()) {
+                    try (java.io.FileInputStream fis = new java.io.FileInputStream(sf)) {
+                        byte[] b = new byte[(int) Math.min(sf.length(), 16384)];
+                        int n = fis.read(b);
+                        if (n > 0) {
+                            org.json.JSONArray arr = new org.json.JSONArray(new String(b, 0, n, java.nio.charset.StandardCharsets.UTF_8));
+                            String low = url.toLowerCase();
+                            for (int si = 0; si < arr.length(); si++) {
+                                String prefix = arr.optString(si, "").toLowerCase();
+                                if (!prefix.isEmpty() && low.startsWith(prefix)) {
+                                    matchedCustomScheme = true;
+                                    matchedMethod = prefix.startsWith("esr:") ? "xpr_esr" : "scheme_uri";
+                                    break;
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                    break;
+                }
+            }
+        }
+        if (matchedCustomScheme) {
+            final String schemeUri = url;
+            final String rpcMethod = matchedMethod;
+            final android.content.Context ctx = webView.getContext();
+            new Thread(() -> {
+                try {
+                    java.net.URL rpcUrl = new java.net.URL("http://127.0.0.1:3333");
+                    java.net.HttpURLConnection conn = (java.net.HttpURLConnection) rpcUrl.openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setConnectTimeout(4000);
+                    conn.setReadTimeout(8000);
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    conn.setDoOutput(true);
+                    org.json.JSONObject p = new org.json.JSONObject();
+                    p.put("esr", schemeUri);
+                    p.put("url", schemeUri);
+                    p.put("chain", FusionChainHelper.sCurrentChainKey);
+                    org.json.JSONObject body = new org.json.JSONObject();
+                    body.put("method", rpcMethod);
+                    body.put("params", new org.json.JSONArray().put(p));
+                    byte[] bytes = body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    try (java.io.OutputStream os = conn.getOutputStream()) { os.write(bytes); }
+                    int code = conn.getResponseCode();
+                    conn.disconnect();
+                    if (ctx instanceof android.app.Activity && code == 200) {
+                        ((android.app.Activity) ctx).runOnUiThread(() ->
+                            com.termux.app.FusionToast.show(ctx, "✓ " + FusionChainHelper.sCurrentChainKey.toUpperCase() + " Signed via GhostWallet")
+                        );
+                    }
+                } catch (Exception ignored) {}
+            }).start();
+            return true;
+        }
 
         // Navigasi skema chrome-extension:// dialihkan ke file lokal ekstensi
         if (url.startsWith("chrome-extension://")) {

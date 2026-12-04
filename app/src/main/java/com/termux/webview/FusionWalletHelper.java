@@ -875,12 +875,52 @@ public class FusionWalletHelper {
         }
     }
 
+    private static void loadStandaloneChainDbs(File walletDir) {
+        if (walletDir == null || !walletDir.isDirectory()) return;
+        File[] files = walletDir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            String fname = f.getName().toLowerCase();
+            if (!fname.endsWith(".db") || fname.equals("eso.db") || fname.equals("webview.db") || fname.equals("x.db") || fname.equals("android.db")) {
+                continue;
+            }
+            String chainKey = fname.substring(0, fname.length() - 3);
+            SQLiteDatabase sdb = null;
+            Cursor c = null;
+            try {
+                sdb = SQLiteDatabase.openDatabase(f.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+                c = sdb.rawQuery("SELECT name, address, is_master FROM wallets ORDER BY rowid ASC", null);
+                DynamicChainWalletGroup grp = new DynamicChainWalletGroup();
+                int idx = 0;
+                while (c != null && c.moveToNext()) {
+                    String n = c.getString(0);
+                    String a = c.getString(1);
+                    int m = c.getInt(2);
+                    if (a != null && !a.trim().isEmpty()) {
+                        grp.names.add(n != null && !n.trim().isEmpty() ? n.trim() : (chainKey + "-" + (idx + 1)));
+                        grp.addresses.add(a.trim());
+                        if (m == 1) grp.masterIndex = idx;
+                        idx++;
+                    }
+                }
+                if (!grp.names.isEmpty()) {
+                    sDynamicWalletGroups.put(chainKey, grp);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) try { c.close(); } catch (Exception ignored) {}
+                if (sdb != null) try { sdb.close(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
     public static void init(Context context) {
         if (sLoaded) {
             return;
         }
         File dbFile = findDatabaseFile();
         if (dbFile != null && loadFromDatabase(dbFile)) {
+            loadStandaloneChainDbs(dbFile.getParentFile());
             return;
         }
         if (sAddresses == null || sAddresses.length == 0 || sAddresses[0] == null || sAddresses[0].isEmpty()) {
@@ -914,6 +954,7 @@ public class FusionWalletHelper {
     public static void reload(Context context) {
         File dbFile = findDatabaseFile();
         if (dbFile != null && loadFromDatabase(dbFile)) {
+            loadStandaloneChainDbs(dbFile.getParentFile());
             sLoaded = true;
             return;
         }
