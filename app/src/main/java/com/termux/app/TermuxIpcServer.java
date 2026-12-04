@@ -1000,6 +1000,25 @@ public class TermuxIpcServer {
                                 }
                                 outputStream.flush();
                                 continue;
+                            } else if (strTrim.equals("WEBVIEW_BRIDGE_SYNC") || strTrim.startsWith("WEBVIEW_BRIDGE_SYNC ")) {
+                                int tabId = -1;
+                                if (strTrim.length() > 19) {
+                                    try { tabId = Integer.parseInt(strTrim.substring(19).trim()); } catch (Exception ignored) {}
+                                }
+                                com.termux.webview.FusionWebViewManager mgr = com.termux.webview.FusionWebViewManager.getInstance();
+                                String res = mgr != null ? mgr.evaluateBridgeSync(tabId, 5000) : "null";
+                                outputStream.write(((res != null ? res : "null") + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equals("WEBVIEW_LOGS") || strTrim.startsWith("WEBVIEW_LOGS_TAB")) {
+                                int tabId = -1;
+                                if (strTrim.startsWith("WEBVIEW_LOGS_TAB ")) {
+                                    try { tabId = Integer.parseInt(strTrim.substring(17).trim()); } catch (Exception ignored) {}
+                                }
+                                String res = com.termux.webview.FusionWebViewManager.getWebviewLogsJson(tabId);
+                                outputStream.write((res + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
                             } else if (strTrim.startsWith("WEBVIEW_ACTION_TAB ")) {
                                 String rest = strTrim.substring(19).trim();
                                 String[] parts = rest.split("\\s+", 3);
@@ -1405,6 +1424,99 @@ public class TermuxIpcServer {
                                 final float y2 = Float.parseFloat(p[3]);
                                 final long ms = p.length > 4 ? Long.parseLong(p[4]) : 220L;
                                 runOnUiJson(act, outputStream, () -> act.uiSwipeIpc(x1, y1, x2, y2, ms));
+                                continue;
+                            } else if (strTrim.startsWith("UI_PINCH ")) {
+                                String[] p = strTrim.substring(9).trim().split("\\s+");
+                                if (p.length < 4) {
+                                    outputStream.write("{\"status\":\"error\",\"message\":\"Usage: UI_PINCH cx cy startDist endDist [ms]\"}\n".getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                float cx = Float.parseFloat(p[0]);
+                                float cy = Float.parseFloat(p[1]);
+                                float sd = Float.parseFloat(p[2]);
+                                float ed = Float.parseFloat(p[3]);
+                                long ms = p.length > 4 ? Long.parseLong(p[4]) : 280L;
+                                boolean ok = com.termux.app.launcher.LockAccessibilityService.dispatchPinch(cx, cy, sd, ed, ms);
+                                outputStream.write(("{\"status\":\"" + (ok ? "ok" : "error") + "\",\"method\":\"accessibility_pinch\"}\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("SCREEN_STATE")) {
+                                TermuxActivity act = TermuxIpcServer.getActivity();
+                                JSONObject jo = new JSONObject();
+                                try {
+                                    android.content.Context ctx = act != null ? act : com.termux.app.TermuxApplication.getInstance();
+                                    android.os.PowerManager pm = ctx != null ? (android.os.PowerManager) ctx.getSystemService(android.content.Context.POWER_SERVICE) : null;
+                                    android.app.KeyguardManager km = ctx != null ? (android.app.KeyguardManager) ctx.getSystemService(android.content.Context.KEYGUARD_SERVICE) : null;
+                                    jo.put("status", "ok");
+                                    jo.put("screen_on", pm != null && pm.isInteractive());
+                                    jo.put("locked", km != null && km.isKeyguardLocked());
+                                    jo.put("secure", km != null && km.isKeyguardSecure());
+                                } catch (Exception e) {
+                                    try { jo.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+                                }
+                                outputStream.write((jo.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("SMS_LIST") || strTrim.startsWith("WAIT_SMS")) {
+                                boolean isWait = strTrim.toUpperCase().startsWith("WAIT_SMS");
+                                String rem = strTrim.length() > (isWait ? 8 : 8) ? strTrim.substring(8).trim() : "";
+                                if (!isWait) {
+                                    int lim = 10;
+                                    if (!rem.isEmpty()) { try { lim = Math.max(1, Math.min(50, Integer.parseInt(rem))); } catch (Exception ignored) {} }
+                                    outputStream.write((readSmsInboxJson(lim).toString() + "\n").getBytes());
+                                } else {
+                                    String[] p = rem.isEmpty() ? new String[0] : rem.split("\\s+", 2);
+                                    int timeoutSec = p.length > 0 ? Math.max(1, Math.min(60, Integer.parseInt(p[0]))) : 20;
+                                    String kw = p.length > 1 ? p[1].toLowerCase() : "";
+                                    long baseTs = System.currentTimeMillis();
+                                    JSONObject found = null;
+                                    long deadline = baseTs + timeoutSec * 1000L;
+                                    while (System.currentTimeMillis() < deadline) {
+                                        JSONObject cur = readSmsInboxJson(5);
+                                        org.json.JSONArray arr = cur.optJSONArray("messages");
+                                        if (arr != null) {
+                                            for (int k = 0; k < arr.length(); k++) {
+                                                JSONObject m = arr.optJSONObject(k);
+                                                if (m == null) continue;
+                                                long mDate = m.optLong("date", 0);
+                                                String body = m.optString("body", "");
+                                                if (mDate >= baseTs - 2000L && (kw.isEmpty() || body.toLowerCase().contains(kw))) {
+                                                    found = new JSONObject();
+                                                    found.put("status", "ok").put("matched", m);
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        if (found != null) break;
+                                        try { Thread.sleep(400); } catch (InterruptedException ignored) { break; }
+                                    }
+                                    if (found == null) {
+                                        found = new JSONObject();
+                                        try { found.put("status", "timeout").put("message", "No matching SMS within " + timeoutSec + "s"); } catch (Exception ignored) {}
+                                    }
+                                    outputStream.write((found.toString() + "\n").getBytes());
+                                }
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("APP_LAUNCH_USER ")) {
+                                String[] p = strTrim.substring(16).trim().split("\\s+", 2);
+                                if (p.length < 2) {
+                                    outputStream.write("{\"status\":\"error\",\"message\":\"Usage: APP_LAUNCH_USER <userId> <package>\"}\n".getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                int uid = 0;
+                                try { uid = Integer.parseInt(p[0].trim()); } catch (Exception ignored) {}
+                                String pkg = p[1].trim();
+                                JSONObject priv = runPrivilegedCommandJson("monkey --user " + uid + " -p " + pkg + " -c android.intent.category.LAUNCHER 1");
+                                if (!"ok".equals(priv.optString("status")) && uid == 0) {
+                                    TermuxActivity act = TermuxIpcServer.getActivity();
+                                    runOnUiJson(act, outputStream, () -> act.appLaunchIpc(pkg));
+                                } else {
+                                    outputStream.write((priv.toString() + "\n").getBytes());
+                                    outputStream.flush();
+                                }
                                 continue;
                             } else if (strTrim.startsWith("APP_LIST ") || strTrim.equalsIgnoreCase("APP_LIST")) {
                                 TermuxActivity act = TermuxIpcServer.getActivity();
@@ -2070,6 +2182,57 @@ public class TermuxIpcServer {
                 sFastPrivReader = null;
                 return runPrivilegedCommandJson(cmd);
             }
+        }
+    }
+
+    private static JSONObject readSmsInboxJson(int limit) {
+        JSONObject res = new JSONObject();
+        org.json.JSONArray arr = new org.json.JSONArray();
+        try {
+            TermuxActivity act = getActivity();
+            android.content.Context ctx = act != null ? act : com.termux.app.TermuxApplication.getInstance();
+            if (ctx != null) {
+                try (android.database.Cursor c = ctx.getContentResolver().query(
+                        android.net.Uri.parse("content://sms/inbox"),
+                        new String[]{"address", "date", "body"},
+                        null, null, "date DESC LIMIT " + limit)) {
+                    if (c != null) {
+                        while (c.moveToNext()) {
+                            JSONObject item = new JSONObject();
+                            item.put("address", c.getString(0) != null ? c.getString(0) : "");
+                            item.put("date", c.getLong(1));
+                            item.put("body", c.getString(2) != null ? c.getString(2) : "");
+                            arr.put(item);
+                        }
+                        return res.put("status", "ok").put("source", "content_resolver").put("count", arr.length()).put("messages", arr);
+                    }
+                } catch (SecurityException ignored) {}
+            }
+            JSONObject priv = runPrivilegedCommandJson("content query --uri content://sms/inbox --projection address:date:body --sort 'date DESC' | head -n " + limit);
+            if ("ok".equals(priv.optString("status"))) {
+                String raw = priv.optString("output", "");
+                for (String line : raw.split("\n")) {
+                    if (!line.contains("address=") && !line.contains("body=")) continue;
+                    JSONObject item = new JSONObject();
+                    String addr = "", body = "";
+                    long dt = 0;
+                    int ai = line.indexOf("address=");
+                    int di = line.indexOf(", date=");
+                    int bi = line.indexOf(", body=");
+                    if (ai >= 0 && di > ai) addr = line.substring(ai + 8, di).trim();
+                    if (di >= 0 && bi > di) { try { dt = Long.parseLong(line.substring(di + 7, bi).trim()); } catch (Exception ignored) {} }
+                    if (bi >= 0) body = line.substring(bi + 7).trim();
+                    item.put("address", addr);
+                    item.put("date", dt);
+                    item.put("body", body);
+                    arr.put(item);
+                }
+                return res.put("status", "ok").put("source", priv.optString("backend", "privileged")).put("count", arr.length()).put("messages", arr);
+            }
+            return res.put("status", "error").put("message", "READ_SMS permission or Root/Shizuku required");
+        } catch (Exception e) {
+            try { res.put("status", "error").put("message", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return res;
         }
     }
 

@@ -200,7 +200,7 @@ const TOOLS = [
                         'priv_exec', 'priv_fast', 'net_toggle', 'flashlight', 'media_ctrl', 'wifi_info',
                         'media_scan', 'file_open', 'tts_speak', 'screen_wake', 'keep_awake', 'key_event', 'location_get',
                         'contacts_search', 'calendar_list', 'alarm_set', 'wallpaper_set',
-                        'sensor_list', 'android_play', 'android_ls', 'raw'
+                        'sensor_list', 'android_play', 'android_ls', 'slot', 'android_radar_ls', 'android_radar_add', 'android_radar_rm', 'android_sniff_read', 'raw'
                     ]
                 },
                 subaction: { type: 'string' },

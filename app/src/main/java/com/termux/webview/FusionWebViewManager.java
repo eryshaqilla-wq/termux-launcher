@@ -3075,6 +3075,18 @@ public class FusionWebViewManager implements View.OnClickListener, ValueCallback
     public void onChainSelected(int i) {
         FusionChainHelper.setChainByIndex(i);
         this.mCurrentChainKey = FusionChainHelper.getCurrentChainKey();
+        String[] chainNames = FusionWalletHelper.getNamesForChain(this.mCurrentChainKey);
+        String[] chainAddrs = FusionWalletHelper.getAddressesForChain(this.mCurrentChainKey);
+        if (chainNames != null && chainNames.length > 0 && chainAddrs != null && chainAddrs.length > 0) {
+            boolean found = false;
+            for (String n : chainNames) {
+                if (n != null && n.equals(this.mCurrentWalletName)) { found = true; break; }
+            }
+            if (!found) {
+                this.mCurrentWalletName = chainNames[0];
+                this.mCurrentWalletAddress = chainAddrs[0];
+            }
+        }
         FusionTab activeTab = FusionTabStateHelper.getActiveTab(this);
         if (activeTab != null) {
             activeTab.mChainKey = FusionChainHelper.getCurrentChainKey();
@@ -5082,6 +5094,39 @@ public class FusionWebViewManager implements View.OnClickListener, ValueCallback
 
     public void toggleMinimize() {
         FusionTabStateHelper.toggleMinimize(this);
+    }
+
+    private static final java.util.ArrayDeque<String> sWebviewLogs = new java.util.ArrayDeque<>(64);
+
+    public static void recordWebviewLog(int tabId, String level, String detail) {
+        if (detail == null || detail.isEmpty()) return;
+        String clean = detail.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", "");
+        if (clean.length() > 300) clean = clean.substring(0, 300);
+        String entry = "{\"ts\":" + System.currentTimeMillis() + ",\"tab\":" + tabId + ",\"type\":\"" + (level != null ? level : "LOG") + "\",\"msg\":\"" + clean + "\"}";
+        synchronized (sWebviewLogs) {
+            while (sWebviewLogs.size() >= 60) sWebviewLogs.pollFirst();
+            sWebviewLogs.addLast(entry);
+        }
+    }
+
+    public static String getWebviewLogsJson(int tabId) {
+        StringBuilder sb = new StringBuilder("[");
+        synchronized (sWebviewLogs) {
+            boolean first = true;
+            for (String item : sWebviewLogs) {
+                if (tabId >= 0 && !item.contains("\"tab\":" + tabId + ",") && !item.contains("\"tab\":-1,")) continue;
+                if (!first) sb.append(',');
+                sb.append(item);
+                first = false;
+            }
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    public String evaluateBridgeSync(int tabId, long timeoutMs) {
+        String js = "window.__AI_DEVBRIDGE_INSPECT__ ? window.__AI_DEVBRIDGE_INSPECT__() : JSON.stringify({url: window.location.href, title: document.title, text: (document.body && document.body.innerText ? document.body.innerText.slice(0, 2000) : '')});";
+        return tabId >= 0 ? evaluateJsOnTabSync(tabId, js, timeoutMs) : evaluateJsSync(js, timeoutMs);
     }
 
     public void triggerAiDevBridge() {

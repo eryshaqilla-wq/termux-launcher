@@ -105,6 +105,25 @@ public class LockAccessibilityService extends AccessibilityService {
         return service.dispatchGesture(gesture, null, null);
     }
 
+    public static boolean dispatchPinch(float cx, float cy, float startDist, float endDist, long durationMs) {
+        LockAccessibilityService service = sInstance;
+        if (service == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false;
+        float sh = Math.max(10f, startDist * 0.5f);
+        float eh = Math.max(10f, endDist * 0.5f);
+        long dur = Math.max(80L, durationMs);
+        Path p1 = new Path();
+        p1.moveTo(cx - sh, cy);
+        p1.lineTo(cx - eh, cy);
+        Path p2 = new Path();
+        p2.moveTo(cx + sh, cy);
+        p2.lineTo(cx + eh, cy);
+        GestureDescription gesture = new GestureDescription.Builder()
+            .addStroke(new GestureDescription.StrokeDescription(p1, 0L, dur))
+            .addStroke(new GestureDescription.StrokeDescription(p2, 0L, dur))
+            .build();
+        return service.dispatchGesture(gesture, null, null);
+    }
+
     public static JSONObject dumpActiveWindowJson() {
         JSONObject res = new JSONObject();
         try {

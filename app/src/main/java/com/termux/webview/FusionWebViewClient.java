@@ -344,6 +344,15 @@ public class FusionWebViewClient extends WebViewClient {
         }
         try {
             String reqUrl = webResourceRequest.getUrl().toString();
+            String lowerUrl = reqUrl.toLowerCase();
+            if (!lowerUrl.matches(".*\\.(png|jpg|jpeg|gif|webp|svg|woff2?|ttf|css|ico)(\\?.*)?$")) {
+                int logTabId = -1;
+                if (this.mManager != null) {
+                    FusionTab lt = this.mManager.getTabForWebView(webView);
+                    if (lt != null) logTabId = lt.mId;
+                }
+                FusionWebViewManager.recordWebviewLog(logTabId, "NET", reqUrl);
+            }
 
             // ⚡ Native Fast-Path: Blackhole tracking, analytics & telemetry directly in Java memory (0ms)
             if (isKnownTrackerOrTelemetry(reqUrl)) {

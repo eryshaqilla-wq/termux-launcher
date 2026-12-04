@@ -174,6 +174,7 @@ public class FusionWebChromeClient extends WebChromeClient {
     public boolean onConsoleMessage(ConsoleMessage consoleMessage) {
         if (consoleMessage != null && consoleMessage.message() != null) {
             final String msg = "[" + consoleMessage.messageLevel() + "] " + consoleMessage.message();
+            FusionWebViewManager.recordWebviewLog(-1, consoleMessage.messageLevel() != null ? consoleMessage.messageLevel().name() : "LOG", consoleMessage.message());
             Log.d("FusionJS", msg + " (" + consoleMessage.sourceId() + ":" + consoleMessage.lineNumber() + ")");
             final long ts = System.currentTimeMillis();
             sConsoleLogExecutor.execute(() -> {
