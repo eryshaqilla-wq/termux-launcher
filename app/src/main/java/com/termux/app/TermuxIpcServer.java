@@ -1865,6 +1865,11 @@ public class TermuxIpcServer {
                                 outputStream.flush();
                                 continue;
                             } else if (strTrim.startsWith("PRIV_FAST ")) {
+                                if (!FusionDeviceControlHelper.isRootAvailable(TermuxIpcServer::runFastPrivCommandJson)) {
+                                    outputStream.write((FusionDeviceControlHelper.rootRequiredError("PRIV_FAST").toString() + "\n").getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
                                 String cmd = strTrim.substring(10).trim();
                                 outputStream.write((runFastPrivCommandJson(cmd).toString() + "\n").getBytes());
                                 outputStream.flush();
@@ -1953,6 +1958,220 @@ public class TermuxIpcServer {
                                     if ("ok".equals(fb.optString("status"))) res.put("submitted", true);
                                 }
                                 outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("DEVICE_CAPABILITIES") || strTrim.equalsIgnoreCase("CAPS")) {
+                                outputStream.write((FusionDeviceControlHelper.getDeviceCapabilities(TermuxIpcServer.getActivity(), TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("VDISPLAY_CREATE")) {
+                                String rem = strTrim.length() > 15 ? strTrim.substring(15).trim() : "";
+                                String[] p = rem.isEmpty() ? new String[0] : rem.split("\\s+");
+                                String name = p.length > 0 ? p[0] : "fusion_vdisplay";
+                                int w = p.length > 1 ? Integer.parseInt(p[1]) : 1080;
+                                int h = p.length > 2 ? Integer.parseInt(p[2]) : 2400;
+                                int dpi = p.length > 3 ? Integer.parseInt(p[3]) : 420;
+                                outputStream.write((FusionDeviceControlHelper.createVirtualDisplay(TermuxIpcServer.getActivity(), name, w, h, dpi).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("VDISPLAY_LIST")) {
+                                outputStream.write((FusionDeviceControlHelper.listVirtualDisplays(TermuxIpcServer.getActivity()).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("VDISPLAY_LAUNCH ")) {
+                                String[] p = strTrim.substring(16).trim().split("\\s+", 2);
+                                FusionDeviceControlHelper.PrivExecutor privExec = FusionDeviceControlHelper.isRootAvailable(TermuxIpcServer::runFastPrivCommandJson)
+                                    ? TermuxIpcServer::runFastPrivCommandJson : null;
+                                JSONObject res = p.length == 2
+                                    ? FusionDeviceControlHelper.launchOnVirtualDisplay(TermuxIpcServer.getActivity(), Integer.parseInt(p[0]), p[1], privExec)
+                                    : new JSONObject().put("status", "error").put("message", "Usage: VDISPLAY_LAUNCH <displayId> <pkg>");
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("VDISPLAY_DESTROY ")) {
+                                int did = Integer.parseInt(strTrim.substring(17).trim());
+                                outputStream.write((FusionDeviceControlHelper.destroyVirtualDisplay(did).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("VDISPLAY_SCREENSHOT ") || strTrim.startsWith("VDISPLAY_SNAP ")) {
+                                String rem = strTrim.startsWith("VDISPLAY_SCREENSHOT ")
+                                    ? strTrim.substring(20).trim()
+                                    : strTrim.substring(14).trim();
+                                String[] p = rem.split("\\s+", 2);
+                                int did = Integer.parseInt(p[0]);
+                                String outP = p.length > 1 ? p[1] : "";
+                                outputStream.write((FusionDeviceControlHelper.screenshotVirtualDisplay(did, outP).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("VDISPLAY_TAP ")) {
+                                if (!FusionDeviceControlHelper.isRootAvailable(TermuxIpcServer::runFastPrivCommandJson)) {
+                                    outputStream.write((FusionDeviceControlHelper.rootRequiredError("VDISPLAY_TAP").toString() + "\n").getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                String[] p = strTrim.substring(13).trim().split("\\s+");
+                                JSONObject res = p.length == 3
+                                    ? runFastPrivCommandJson("input -d " + Integer.parseInt(p[0]) + " tap " + Integer.parseInt(p[1]) + " " + Integer.parseInt(p[2]))
+                                    : new JSONObject().put("status", "error").put("message", "Usage: VDISPLAY_TAP <displayId> <x> <y>");
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("VDISPLAY_SWIPE ")) {
+                                if (!FusionDeviceControlHelper.isRootAvailable(TermuxIpcServer::runFastPrivCommandJson)) {
+                                    outputStream.write((FusionDeviceControlHelper.rootRequiredError("VDISPLAY_SWIPE").toString() + "\n").getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                String[] p = strTrim.substring(15).trim().split("\\s+");
+                                JSONObject res = p.length >= 5
+                                    ? runFastPrivCommandJson("input -d " + Integer.parseInt(p[0]) + " swipe " + Integer.parseInt(p[1]) + " " + Integer.parseInt(p[2]) + " " + Integer.parseInt(p[3]) + " " + Integer.parseInt(p[4]) + " " + (p.length > 5 ? Integer.parseInt(p[5]) : 250))
+                                    : new JSONObject().put("status", "error").put("message", "Usage: VDISPLAY_SWIPE <displayId> <x1> <y1> <x2> <y2> [ms]");
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("SCREEN_STEALTH")) {
+                                String mode = strTrim.length() > 14 ? strTrim.substring(14).trim() : "status";
+                                outputStream.write((FusionDeviceControlHelper.setStealthScreen(TermuxIpcServer.getActivity(), mode, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("SCREEN_UNLOCK")) {
+                                String pin = strTrim.length() > 13 ? strTrim.substring(13).trim() : "";
+                                outputStream.write((FusionDeviceControlHelper.unlockScreen(TermuxIpcServer.getActivity(), pin, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("SCREEN_LOCK")) {
+                                outputStream.write((FusionDeviceControlHelper.lockScreen(TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("SMS_SEND ")) {
+                                String payload = strTrim.substring(9);
+                                int sep = payload.indexOf('|');
+                                JSONObject res = sep > 0
+                                    ? FusionDeviceControlHelper.sendSms(TermuxIpcServer.getActivity(), payload.substring(0, sep), payload.substring(sep + 1))
+                                    : new JSONObject().put("status", "error").put("message", "Usage: SMS_SEND <number>|<message>");
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("USSD_CALL ")) {
+                                outputStream.write((FusionDeviceControlHelper.sendUssd(TermuxIpcServer.getActivity(), strTrim.substring(10).trim()).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("CALL_DIAL ")) {
+                                outputStream.write((FusionDeviceControlHelper.dialCall(TermuxIpcServer.getActivity(), strTrim.substring(10).trim()).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("CALL_ANSWER")) {
+                                outputStream.write((FusionDeviceControlHelper.controlCall(TermuxIpcServer.getActivity(), "answer", TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("CALL_END")) {
+                                outputStream.write((FusionDeviceControlHelper.controlCall(TermuxIpcServer.getActivity(), "end", TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("AUDIO_GET")) {
+                                outputStream.write((FusionDeviceControlHelper.getAudioState(TermuxIpcServer.getActivity()).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("AUDIO_SET ")) {
+                                String[] p = strTrim.substring(10).trim().split("\\s+", 2);
+                                JSONObject res = p.length == 2
+                                    ? FusionDeviceControlHelper.setAudio(TermuxIpcServer.getActivity(), p[0], p[1])
+                                    : new JSONObject().put("status", "error").put("message", "Usage: AUDIO_SET <music|ring|alarm|notif|call> <level|mute|unmute>");
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("DND_SET ")) {
+                                String v = strTrim.substring(8).trim();
+                                boolean en = "on".equalsIgnoreCase(v) || "1".equals(v) || "true".equalsIgnoreCase(v);
+                                outputStream.write((FusionDeviceControlHelper.setDnd(TermuxIpcServer.getActivity(), en, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("CAM_SNAP ")) {
+                                String[] p = strTrim.substring(9).trim().split("\\s+", 2);
+                                JSONObject res = p.length == 2
+                                    ? FusionDeviceControlHelper.captureCameraSnap(TermuxIpcServer.getActivity(), p[0], p[1])
+                                    : new JSONObject().put("status", "error").put("message", "Usage: CAM_SNAP <back|front> <out_path>");
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("SCREEN_REC_START ")) {
+                                String[] p = strTrim.substring(17).trim().split("\\s+", 2);
+                                int sec = p.length > 1 ? Integer.parseInt(p[1]) : 60;
+                                outputStream.write((FusionDeviceControlHelper.startScreenRecord(p[0], sec, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("SCREEN_REC_STOP")) {
+                                outputStream.write((FusionDeviceControlHelper.stopScreenRecord(TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.equalsIgnoreCase("THERMAL_INFO")) {
+                                outputStream.write((FusionDeviceControlHelper.getThermalAndHealth(TermuxIpcServer.getActivity()).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("PERMS_GRANT_ALL ")) {
+                                outputStream.write((FusionDeviceControlHelper.grantAllRuntimePerms(TermuxIpcServer.getActivity(), strTrim.substring(16).trim(), TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("APP_FREEZE ")) {
+                                String[] p = strTrim.substring(11).trim().split("\\s+", 2);
+                                boolean freeze = p.length < 2 || "on".equalsIgnoreCase(p[1]) || "1".equals(p[1]) || "true".equalsIgnoreCase(p[1]);
+                                outputStream.write((FusionDeviceControlHelper.freezeUserApp(TermuxIpcServer.getActivity(), p[0], freeze, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("NET_DATA ")) {
+                                String v = strTrim.substring(9).trim();
+                                boolean en = "on".equalsIgnoreCase(v) || "1".equals(v) || "true".equalsIgnoreCase(v);
+                                outputStream.write((FusionDeviceControlHelper.setMobileData(en, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("UID_FW ")) {
+                                String[] p = strTrim.substring(7).trim().split("\\s+", 2);
+                                outputStream.write((FusionDeviceControlHelper.uidFirewall(TermuxIpcServer.getActivity(), p[0], p.length > 1 ? p[1] : "", TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("UID_PROXY")) {
+                                String rem = strTrim.length() > 9 ? strTrim.substring(9).trim() : "status";
+                                String[] p = rem.isEmpty() ? new String[]{"status"} : rem.split("\\s+", 3);
+                                String act = p[0];
+                                String pkg = p.length > 1 ? p[1] : "";
+                                String url = p.length > 2 ? p[2] : "";
+                                outputStream.write((FusionDeviceControlHelper.uidProxy(TermuxIpcServer.getActivity(), act, pkg, url, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("RAW_TAP ")) {
+                                if (!FusionDeviceControlHelper.isRootAvailable(TermuxIpcServer::runFastPrivCommandJson)) {
+                                    outputStream.write((FusionDeviceControlHelper.rootRequiredError("RAW_TAP").toString() + "\n").getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                String[] p = strTrim.substring(8).trim().split("\\s+");
+                                JSONObject res = p.length == 2
+                                    ? runFastPrivCommandJson("/usr/local/bin/termux-input-fast tap " + Integer.parseInt(p[0]) + " " + Integer.parseInt(p[1]))
+                                    : new JSONObject().put("status", "error").put("message", "Usage: RAW_TAP <x> <y>");
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("RAW_SWIPE ")) {
+                                if (!FusionDeviceControlHelper.isRootAvailable(TermuxIpcServer::runFastPrivCommandJson)) {
+                                    outputStream.write((FusionDeviceControlHelper.rootRequiredError("RAW_SWIPE").toString() + "\n").getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                String[] p = strTrim.substring(10).trim().split("\\s+");
+                                JSONObject res = p.length >= 4
+                                    ? runFastPrivCommandJson("/usr/local/bin/termux-input-fast swipe " + Integer.parseInt(p[0]) + " " + Integer.parseInt(p[1]) + " " + Integer.parseInt(p[2]) + " " + Integer.parseInt(p[3]) + " " + (p.length > 4 ? Integer.parseInt(p[4]) : 250))
+                                    : new JSONObject().put("status", "error").put("message", "Usage: RAW_SWIPE <x1> <y1> <x2> <y2> [ms]");
+                                outputStream.write((res.toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("RAW_KEY ")) {
+                                if (!FusionDeviceControlHelper.isRootAvailable(TermuxIpcServer::runFastPrivCommandJson)) {
+                                    outputStream.write((FusionDeviceControlHelper.rootRequiredError("RAW_KEY").toString() + "\n").getBytes());
+                                    outputStream.flush();
+                                    continue;
+                                }
+                                int kc = Integer.parseInt(strTrim.substring(8).trim());
+                                outputStream.write((runFastPrivCommandJson("/usr/local/bin/termux-input-fast key " + kc).toString() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
                             } else if (strTrim.startsWith("APP_LAUNCH_WAIT ")) {
@@ -2125,8 +2344,14 @@ public class TermuxIpcServer {
     private static volatile boolean sAutoHealAttempted;
 
     private static String buildHealPermsCommand() {
-        return "pm grant com.termux android.permission.READ_CONTACTS && "
-            + "pm grant com.termux android.permission.READ_CALENDAR && "
+        return "pm grant com.termux android.permission.READ_CONTACTS 2>/dev/null; "
+            + "pm grant com.termux android.permission.READ_CALENDAR 2>/dev/null; "
+            + "pm grant com.termux android.permission.SEND_SMS 2>/dev/null; "
+            + "pm grant com.termux android.permission.CALL_PHONE 2>/dev/null; "
+            + "pm grant com.termux android.permission.ANSWER_PHONE_CALLS 2>/dev/null; "
+            + "pm grant com.termux android.permission.READ_PHONE_STATE 2>/dev/null; "
+            + "pm grant com.termux android.permission.CAMERA 2>/dev/null; "
+            + "pm grant com.termux android.permission.RECORD_AUDIO 2>/dev/null; "
             + "appops set com.termux GET_USAGE_STATS allow && "
             + "CUR=$(settings get secure enabled_accessibility_services); "
             + "SVC='com.termux/com.termux.app.launcher.LockAccessibilityService'; "

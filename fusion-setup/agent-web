@@ -2986,14 +2986,16 @@ async function main() {
                 url = rawUrl;
             } else {
                 let recipeBase = '';
+                let codeUrlTpl = '';
                 try {
                     const recipes = JSON.parse(fs.readFileSync('/root/wallet/recipes_db.json', 'utf8'));
-                    if (recipes[recipeName] && recipes[recipeName].targetUrl) {
-                        recipeBase = recipes[recipeName].targetUrl;
+                    if (recipes[recipeName]) {
+                        if (recipes[recipeName].targetUrl) recipeBase = recipes[recipeName].targetUrl;
+                        if (recipes[recipeName].rules && recipes[recipeName].rules.codeUrlTemplate) codeUrlTpl = recipes[recipeName].rules.codeUrlTemplate;
                     }
                 } catch (_) {}
 
-                // Cek argumen kode/link non-flag (misal: web play iota 6x9OGUhB)
+                // Cek argumen kode/link non-flag (misal: web play iota 6x9OGUhB atau web play blastpad 212)
                 const valuedFlags = new Set(['--wallet', '--wallets', '--chain', '--loop', '--p', '--proxy-file', '-pf', '--file-proxy', '--from', '--start', '--url', '--stop-if', '-p', '--parallel', '--profile', '--profiles', '--code', '--burst', '-b', '--email', '--emails', '--email-file', '--emails-file']);
                 const flaggedValues = new Set();
                 for (let i = 0; i < args.length; i++) {
@@ -3005,7 +3007,9 @@ async function main() {
                 const nonFlagArgs = args.slice(2).filter(a => !a.startsWith('-') && !flaggedValues.has(a));
                 const potentialCode = nonFlagArgs[0];
 
-                if (potentialCode && recipeBase) {
+                if (potentialCode && codeUrlTpl) {
+                    url = codeUrlTpl.replace(/\{\{CODE\}\}/g, potentialCode);
+                } else if (potentialCode && recipeBase) {
                     url = `${recipeBase.replace(/\/+$/, '')}/${potentialCode}`;
                 } else {
                     url = recipeBase;

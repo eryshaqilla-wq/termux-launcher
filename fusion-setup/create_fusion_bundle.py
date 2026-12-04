@@ -25,6 +25,13 @@ if os.path.exists("/usr/local/bin/termux-ipc-fast"):
     os.chmod(os.path.join(BUNDLE_DIR, "bin/termux-ipc-fast"), 0o755)
     print("✓ Added termux-ipc-fast C binary to bundle/bin")
 
+for extra_bin in ["termux-input-fast", "termux-tproxy-relay"]:
+    src_b = os.path.join("/usr/local/bin", extra_bin)
+    if os.path.exists(src_b):
+        shutil.copy2(src_b, os.path.join(BUNDLE_DIR, "bin", extra_bin))
+        os.chmod(os.path.join(BUNDLE_DIR, "bin", extra_bin), 0o755)
+        print(f"✓ Added {extra_bin} C binary to bundle/bin")
+
 if os.path.exists("/usr/local/bin/android"):
     shutil.copy2("/usr/local/bin/android", os.path.join(BUNDLE_DIR, "bin/android"))
     os.chmod(os.path.join(BUNDLE_DIR, "bin/android"), 0o755)
@@ -922,6 +929,7 @@ if os.path.exists(os.path.join(BUNDLE_DIR, "bin/9router")):
     shutil.copy2(os.path.join(BUNDLE_DIR, "bin/9router"), os.path.join(ASSETS_DIR, "9router"))
     shutil.copy2(os.path.join(BUNDLE_DIR, "bin/9router"), os.path.join(FUSION_SETUP_DIR, "9router"))
 for tool in [
+    "termux-input-fast", "termux-tproxy-relay",
     "termux-webview-mcp", "start-9router", "stop-9router", "9router-web",
     "9router-mitm-on", "9router-mitm-off", "9router-autoconfig", "sync-agy-to-9router"
 ]:
