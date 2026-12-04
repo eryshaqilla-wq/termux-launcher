@@ -1445,7 +1445,7 @@ public class TermuxIpcServer {
                                 TermuxActivity act = TermuxIpcServer.getActivity();
                                 JSONObject jo = new JSONObject();
                                 try {
-                                    android.content.Context ctx = act != null ? act : com.termux.app.TermuxApplication.getInstance();
+                                    android.content.Context ctx = act;
                                     android.os.PowerManager pm = ctx != null ? (android.os.PowerManager) ctx.getSystemService(android.content.Context.POWER_SERVICE) : null;
                                     android.app.KeyguardManager km = ctx != null ? (android.app.KeyguardManager) ctx.getSystemService(android.content.Context.KEYGUARD_SERVICE) : null;
                                     jo.put("status", "ok");
@@ -2190,7 +2190,7 @@ public class TermuxIpcServer {
         org.json.JSONArray arr = new org.json.JSONArray();
         try {
             TermuxActivity act = getActivity();
-            android.content.Context ctx = act != null ? act : com.termux.app.TermuxApplication.getInstance();
+            android.content.Context ctx = act;
             if (ctx != null) {
                 try (android.database.Cursor c = ctx.getContentResolver().query(
                         android.net.Uri.parse("content://sms/inbox"),
