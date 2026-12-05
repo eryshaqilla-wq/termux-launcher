@@ -114,6 +114,18 @@ public class TermuxIpcServer {
         if (line == null) return "";
         String strTrim = line.trim();
         if (strTrim.isEmpty()) return "";
+        if (strTrim.length() > 6 && strTrim.substring(0, 6).equalsIgnoreCase("UI_ON ")) {
+            String rest = strTrim.substring(6).trim();
+            int sp = rest.indexOf(' ');
+            if (sp > 0) {
+                try {
+                    int targetId = Integer.parseInt(rest.substring(0, sp).trim());
+                    com.termux.app.launcher.LockAccessibilityService.setThreadDisplayId(
+                        FusionDeviceControlHelper.resolveDisplayId(targetId));
+                    strTrim = rest.substring(sp + 1).trim();
+                } catch (NumberFormatException ignored) {}
+            }
+        }
         try {
             java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
             OutputStream outputStream = baos;
@@ -2021,7 +2033,7 @@ public class TermuxIpcServer {
                                 }
                                 String[] p = strTrim.substring(13).trim().split("\\s+");
                                 JSONObject res = p.length == 3
-                                    ? runFastPrivCommandJson("input -d " + Integer.parseInt(p[0]) + " tap " + Integer.parseInt(p[1]) + " " + Integer.parseInt(p[2]))
+                                    ? runFastPrivCommandJson("input -d " + FusionDeviceControlHelper.resolveDisplayId(Integer.parseInt(p[0])) + " tap " + Integer.parseInt(p[1]) + " " + Integer.parseInt(p[2]))
                                     : new JSONObject().put("status", "error").put("message", "Usage: VDISPLAY_TAP <displayId> <x> <y>");
                                 outputStream.write((res.toString() + "\n").getBytes());
                                 outputStream.flush();
@@ -2034,7 +2046,7 @@ public class TermuxIpcServer {
                                 }
                                 String[] p = strTrim.substring(15).trim().split("\\s+");
                                 JSONObject res = p.length >= 5
-                                    ? runFastPrivCommandJson("input -d " + Integer.parseInt(p[0]) + " swipe " + Integer.parseInt(p[1]) + " " + Integer.parseInt(p[2]) + " " + Integer.parseInt(p[3]) + " " + Integer.parseInt(p[4]) + " " + (p.length > 5 ? Integer.parseInt(p[5]) : 250))
+                                    ? runFastPrivCommandJson("input -d " + FusionDeviceControlHelper.resolveDisplayId(Integer.parseInt(p[0])) + " swipe " + Integer.parseInt(p[1]) + " " + Integer.parseInt(p[2]) + " " + Integer.parseInt(p[3]) + " " + Integer.parseInt(p[4]) + " " + (p.length > 5 ? Integer.parseInt(p[5]) : 250))
                                     : new JSONObject().put("status", "error").put("message", "Usage: VDISPLAY_SWIPE <displayId> <x1> <y1> <x2> <y2> [ms]");
                                 outputStream.write((res.toString() + "\n").getBytes());
                                 outputStream.flush();
@@ -2344,6 +2356,8 @@ public class TermuxIpcServer {
             return new String(baos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
         } catch (Throwable t) {
             return "ERROR: " + t.getMessage() + "\n";
+        } finally {
+            com.termux.app.launcher.LockAccessibilityService.clearThreadDisplayId();
         }
     }
 

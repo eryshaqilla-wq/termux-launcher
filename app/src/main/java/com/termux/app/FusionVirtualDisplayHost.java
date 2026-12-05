@@ -47,10 +47,12 @@ public final class FusionVirtualDisplayHost {
         final ImageReader imageReader;
         volatile String mode;
         volatile boolean idle;
+        volatile int slotId;
 
-        DisplayEntry(int displayId, String name, int width, int height, int dpi,
+        DisplayEntry(int displayId, int slotId, String name, int width, int height, int dpi,
                      String mode, VirtualDisplay virtualDisplay, ImageReader imageReader) {
             this.displayId = displayId;
+            this.slotId = slotId;
             this.name = name;
             this.width = width;
             this.height = height;
@@ -185,6 +187,7 @@ public final class FusionVirtualDisplayHost {
                     if (e.idle) continue;
                     arr.put(new JSONObject()
                         .put("display_id", e.displayId)
+                        .put("slot_id", e.slotId)
                         .put("name", e.name)
                         .put("width", e.width)
                         .put("height", e.height)
@@ -196,14 +199,15 @@ public final class FusionVirtualDisplayHost {
                 String[] p = cmd.substring(5).trim().split("\\s+", 2);
                 if (p.length < 2) return "{\"status\":\"error\",\"message\":\"Usage: MODE <id> <floating|headless>\"}";
                 int did = parseId(p[0], -1);
-                DisplayEntry e = DISPLAYS.get(did);
+                DisplayEntry e = resolveEntry(did);
                 if (e == null || e.idle) return "{\"status\":\"error\",\"message\":\"Display not found: " + did + "\"}";
                 e.mode = "floating".equalsIgnoreCase(p[1]) ? "floating" : "headless";
-                return new JSONObject().put("status", "ok").put("display_id", did).put("mode", e.mode).toString();
+                return new JSONObject().put("status", "ok").put("display_id", e.displayId).put("slot_id", e.slotId).put("mode", e.mode).toString();
             } else if (upper.startsWith("DESTROY ")) {
                 int did = parseId(cmd.substring(8).trim(), -1);
-                DisplayEntry e = DISPLAYS.get(did);
+                DisplayEntry e = resolveEntry(did);
                 if (e == null) return "{\"status\":\"error\",\"message\":\"Display not found: " + did + "\"}";
+                int realId = e.displayId;
                 int idleCount = 0;
                 for (DisplayEntry x : DISPLAYS.values()) {
                     if (x.idle) idleCount++;
@@ -211,12 +215,12 @@ public final class FusionVirtualDisplayHost {
                 if (idleCount < 1) {
                     e.idle = true;
                     e.mode = "headless";
-                    return new JSONObject().put("status", "ok").put("destroyed_display_id", did).put("pooled", true).toString();
+                    return new JSONObject().put("status", "ok").put("destroyed_display_id", realId).put("slot_id", e.slotId).put("pooled", true).toString();
                 }
-                DISPLAYS.remove(did);
+                DISPLAYS.remove(realId);
                 try { e.virtualDisplay.release(); } catch (Throwable ignored) {}
                 try { e.imageReader.close(); } catch (Throwable ignored) {}
-                return new JSONObject().put("status", "ok").put("destroyed_display_id", did).put("pooled", false).toString();
+                return new JSONObject().put("status", "ok").put("destroyed_display_id", realId).put("slot_id", e.slotId).put("pooled", false).toString();
             } else if ("PURGE".equals(upper)) {
                 int purged = 0;
                 for (Map.Entry<Integer, DisplayEntry> en : DISPLAYS.entrySet()) {
@@ -246,13 +250,38 @@ public final class FusionVirtualDisplayHost {
         return "{\"status\":\"error\",\"message\":\"Unknown command\"}";
     }
 
+    private static int nextFreeSlotId() {
+        for (int s = 1; s <= 256; s++) {
+            boolean used = false;
+            for (DisplayEntry e : DISPLAYS.values()) {
+                if (!e.idle && e.slotId == s) {
+                    used = true;
+                    break;
+                }
+            }
+            if (!used) return s;
+        }
+        return DISPLAYS.size() + 1;
+    }
+
+    private static DisplayEntry resolveEntry(int idOrSlot) {
+        DisplayEntry direct = DISPLAYS.get(idOrSlot);
+        if (direct != null) return direct;
+        for (DisplayEntry e : DISPLAYS.values()) {
+            if (!e.idle && e.slotId == idOrSlot) return e;
+        }
+        return null;
+    }
+
     private static JSONObject createOnMain(String name, int w, int h, int dpi, String mode) throws Exception {
+        final int slotId = nextFreeSlotId();
         for (DisplayEntry e : DISPLAYS.values()) {
             if (e.idle && e.width == w && e.height == h && e.dpi == dpi) {
                 e.idle = false;
+                e.slotId = slotId;
                 e.mode = mode;
-                return new JSONObject().put("status", "ok").put("display_id", e.displayId).put("name", name)
-                    .put("width", w).put("height", h).put("dpi", dpi).put("mode", mode)
+                return new JSONObject().put("status", "ok").put("display_id", e.displayId).put("slot_id", slotId)
+                    .put("name", name).put("width", w).put("height", h).put("dpi", dpi).put("mode", mode)
                     .put("trusted_host", true).put("reused_pool", true);
             }
         }
@@ -270,8 +299,8 @@ public final class FusionVirtualDisplayHost {
                     out.put("status", "error").put("message", "createVirtualDisplay returned null");
                 } else {
                     int did = vd.getDisplay().getDisplayId();
-                    DISPLAYS.put(did, new DisplayEntry(did, name, w, h, dpi, mode, vd, ir));
-                    out.put("status", "ok").put("display_id", did).put("name", name)
+                    DISPLAYS.put(did, new DisplayEntry(did, slotId, name, w, h, dpi, mode, vd, ir));
+                    out.put("status", "ok").put("display_id", did).put("slot_id", slotId).put("name", name)
                        .put("width", w).put("height", h).put("dpi", dpi).put("mode", mode)
                        .put("trusted_host", true);
                 }

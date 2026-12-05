@@ -69,6 +69,11 @@ public final class FusionDeviceControlHelper {
     private static final Pattern PHONE_PATTERN = Pattern.compile("^[+0-9*#]{1,32}$");
     private static final Pattern PROXY_URL_PATTERN = Pattern.compile("^(http|https|socks5)://[a-zA-Z0-9._:@\\-]+(:[0-9]{1,5})?/?$");
 
+    public static int resolveDisplayId(int idOrSlot) {
+        Integer mapped = SLOT_TO_DISPLAY.get(idOrSlot);
+        return mapped != null ? mapped : idOrSlot;
+    }
+
     public static boolean isRootAvailable(PrivExecutor priv) {
         if (priv == null) return false;
         try {
@@ -164,6 +169,7 @@ public final class FusionDeviceControlHelper {
     private static final Map<Integer, VirtualDisplayHolder> VIRTUAL_DISPLAYS = new ConcurrentHashMap<>();
     private static final Map<Integer, FloatingWindowHolder> FLOATING_WINDOWS = new ConcurrentHashMap<>();
     private static final Map<Integer, int[]> HOST_DISPLAY_DIMS = new ConcurrentHashMap<>();
+    private static final Map<Integer, Integer> SLOT_TO_DISPLAY = new ConcurrentHashMap<>();
     private static volatile boolean sStealthActive = false;
     private static volatile int sSavedBrightness = 128;
     private static volatile int sSavedBrightnessMode = 1;
@@ -235,10 +241,13 @@ public final class FusionDeviceControlHelper {
                 if (createResp != null) {
                     JSONObject parsed = new JSONObject(createResp);
                     int did = parsed.optInt("display_id", -1);
+                    int slotId = parsed.optInt("slot_id", did);
                     if (did > 0) {
                         sLastHostDisplayId = did;
                         HOST_DISPLAY_DIMS.put(did, new int[]{w, h});
-                        if (wantFloating) showFloatingPreview(ctx, w, h, did, priv);
+                        if (slotId > 0) SLOT_TO_DISPLAY.put(slotId, did);
+                        com.termux.app.launcher.LockAccessibilityService.setPreferredDisplayId(did);
+                        if (wantFloating) showFloatingPreview(ctx, w, h, did, slotId, priv);
                     }
                     return parsed;
                 }
@@ -271,7 +280,8 @@ public final class FusionDeviceControlHelper {
     }
 
     public static JSONObject setVirtualDisplayMode(Context ctx, int displayId, String mode, PrivExecutor priv) {
-        int did = displayId > 0 ? displayId : sLastHostDisplayId;
+        int resolved = displayId > 0 ? resolveDisplayId(displayId) : sLastHostDisplayId;
+        int did = resolved;
         if (did <= 0) return err("No active VirtualDisplay");
         String m = "floating".equalsIgnoreCase(mode) ? "floating" : "headless";
         String resp = sendHostControl("MODE " + did + " " + m);
@@ -280,7 +290,11 @@ public final class FusionDeviceControlHelper {
             int[] dims = HOST_DISPLAY_DIMS.get(did);
             int w = dims != null ? dims[0] : 720;
             int h = dims != null ? dims[1] : 1280;
-            showFloatingPreview(ctx, w, h, did, priv);
+            int slotId = did;
+            for (Map.Entry<Integer, Integer> en : SLOT_TO_DISPLAY.entrySet()) {
+                if (en.getValue() == did) { slotId = en.getKey(); break; }
+            }
+            showFloatingPreview(ctx, w, h, did, slotId, priv);
         } else {
             hideFloatingPreview(ctx, did);
         }
@@ -332,7 +346,7 @@ public final class FusionDeviceControlHelper {
         return Math.round(v * ctx.getResources().getDisplayMetrics().density);
     }
 
-    private static void showFloatingPreview(Context ctx, int w, int h, int displayId, PrivExecutor priv) {
+    private static void showFloatingPreview(Context ctx, int w, int h, int displayId, int slotId, PrivExecutor priv) {
         if (ctx == null) return;
         hideFloatingPreview(ctx, displayId);
         final int offsetStep = FLOATING_WINDOWS.size();
@@ -374,7 +388,7 @@ public final class FusionDeviceControlHelper {
                 dragArea.addView(monitorIcon, new android.widget.LinearLayout.LayoutParams(dp(ctx, 16), dp(ctx, 26)));
 
                 android.widget.TextView idLabel = new android.widget.TextView(ctx);
-                idLabel.setText(String.valueOf(displayId));
+                idLabel.setText(String.valueOf(slotId > 0 ? slotId : displayId));
                 idLabel.setTextColor(android.graphics.Color.parseColor("#9CA3AF"));
                 idLabel.setTextSize(9.5f);
                 idLabel.setPadding(dp(ctx, 3), 0, 0, 0);
@@ -599,6 +613,7 @@ public final class FusionDeviceControlHelper {
     }
 
     public static JSONObject launchOnVirtualDisplay(Context ctx, int displayId, String pkg, PrivExecutor priv) {
+        displayId = resolveDisplayId(displayId);
         if (!isValidPkg(pkg)) return err("Invalid package name");
         try {
             if (priv != null) {
@@ -610,6 +625,7 @@ public final class FusionDeviceControlHelper {
                     }
                 }
                 if (component != null && component.matches("^[a-zA-Z0-9._/]+$")) {
+                    com.termux.app.launcher.LockAccessibilityService.setPreferredDisplayId(displayId);
                     JSONObject r = priv.execFast("am start --display " + displayId + " -n " + component);
                     r.put("display_id", displayId).put("package", pkg).put("component", component);
                     return r;
@@ -640,6 +656,7 @@ public final class FusionDeviceControlHelper {
     }
 
     public static JSONObject screenshotVirtualDisplay(int displayId, String outPath) {
+        displayId = resolveDisplayId(displayId);
         String target = (outPath == null || outPath.trim().isEmpty())
             ? ("/sdcard/vdisplay_" + displayId + ".png")
             : outPath.trim();
@@ -700,8 +717,12 @@ public final class FusionDeviceControlHelper {
     }
 
     public static JSONObject destroyVirtualDisplay(Context ctx, int displayId, PrivExecutor priv) {
+        displayId = resolveDisplayId(displayId);
         hideFloatingPreview(ctx, displayId);
         HOST_DISPLAY_DIMS.remove(displayId);
+        final int realId = displayId;
+        SLOT_TO_DISPLAY.values().removeIf(v -> v == realId);
+        com.termux.app.launcher.LockAccessibilityService.setPreferredDisplayId(-1);
         if (isRootAvailable(priv) && displayId > 0) {
             priv.execFast(
                 "BLK=$(dumpsys activity activities | awk '/Display #" + displayId + " /{f=1;next} /Display #|ResumedActivity:|mFocusedApp/{f=0} f'); " +

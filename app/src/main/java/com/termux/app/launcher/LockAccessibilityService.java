@@ -6,8 +6,12 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.SparseArray;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+
+import java.util.List;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -15,6 +19,8 @@ import org.json.JSONObject;
 public class LockAccessibilityService extends AccessibilityService {
 
     private static LockAccessibilityService sInstance;
+    private static volatile int sPreferredDisplayId = -1;
+    private static final ThreadLocal<Integer> sThreadDisplayId = new ThreadLocal<>();
     private static final Object WINDOW_LOCK = new Object();
     private static volatile String sLastPackage = "";
     private static volatile long sLastWindowChangeMs = 0L;
@@ -75,6 +81,45 @@ public class LockAccessibilityService extends AccessibilityService {
         return sInstance != null;
     }
 
+    public static void setPreferredDisplayId(int displayId) {
+        sPreferredDisplayId = displayId;
+    }
+
+    public static void setThreadDisplayId(int displayId) {
+        sThreadDisplayId.set(displayId);
+    }
+
+    public static void clearThreadDisplayId() {
+        sThreadDisplayId.remove();
+    }
+
+    private static AccessibilityNodeInfo getTargetRoot(LockAccessibilityService service) {
+        if (service == null) return null;
+        Integer tid = sThreadDisplayId.get();
+        int targetDisplay = (tid != null && tid > 0) ? tid : sPreferredDisplayId;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && targetDisplay > 0) {
+            try {
+                SparseArray<List<AccessibilityWindowInfo>> all = service.getWindowsOnAllDisplays();
+                if (all != null) {
+                    List<AccessibilityWindowInfo> wins = all.get(targetDisplay);
+                    if (wins != null) {
+                        AccessibilityNodeInfo fallback = null;
+                        for (int i = wins.size() - 1; i >= 0; i--) {
+                            AccessibilityWindowInfo w = wins.get(i);
+                            if (w == null) continue;
+                            AccessibilityNodeInfo r = w.getRoot();
+                            if (r == null) continue;
+                            if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) return r;
+                            if (fallback == null) fallback = r;
+                        }
+                        if (fallback != null) return fallback;
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        return service.getRootInActiveWindow();
+    }
+
     public static boolean lockScreen() {
         LockAccessibilityService service = sInstance;
         return service != null
@@ -131,7 +176,7 @@ public class LockAccessibilityService extends AccessibilityService {
             if (service == null) {
                 return res.put("status", "error").put("message", "AccessibilityService not connected");
             }
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = getTargetRoot(service);
             if (root == null) {
                 return res.put("status", "error").put("message", "No active window root");
             }
@@ -187,7 +232,7 @@ public class LockAccessibilityService extends AccessibilityService {
             if (service == null) {
                 return res.put("status", "error").put("message", "AccessibilityService not connected");
             }
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = getTargetRoot(service);
             if (root == null) {
                 return res.put("status", "error").put("message", "No active window root");
             }
@@ -223,7 +268,7 @@ public class LockAccessibilityService extends AccessibilityService {
             if (service == null) {
                 return res.put("status", "error").put("message", "AccessibilityService not connected");
             }
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = getTargetRoot(service);
             if (root == null) {
                 return res.put("status", "error").put("message", "No active window root");
             }
@@ -321,7 +366,7 @@ public class LockAccessibilityService extends AccessibilityService {
             if (service == null) {
                 return res.put("status", "error").put("message", "AccessibilityService not connected");
             }
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = getTargetRoot(service);
             if (root == null) {
                 return res.put("status", "error").put("message", "No active window root");
             }
@@ -375,7 +420,7 @@ public class LockAccessibilityService extends AccessibilityService {
             if (service == null) {
                 return res.put("status", "error").put("message", "AccessibilityService not connected");
             }
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = getTargetRoot(service);
             if (root == null) {
                 return res.put("status", "error").put("message", "No active window root");
             }
@@ -463,7 +508,7 @@ public class LockAccessibilityService extends AccessibilityService {
         synchronized (WINDOW_LOCK) {
             while (true) {
                 if (pkg.equals(sLastPackage)) return true;
-                AccessibilityNodeInfo root = sInstance != null ? sInstance.getRootInActiveWindow() : null;
+                AccessibilityNodeInfo root = getTargetRoot(sInstance);
                 if (root != null && root.getPackageName() != null && pkg.equals(root.getPackageName().toString())) {
                     sLastPackage = pkg;
                     return true;
@@ -486,7 +531,7 @@ public class LockAccessibilityService extends AccessibilityService {
             if (service == null) {
                 return res.put("status", "error").put("message", "AccessibilityService not connected");
             }
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = getTargetRoot(service);
             if (root == null) {
                 return res.put("status", "error").put("message", "No active window root");
             }
@@ -576,7 +621,7 @@ public class LockAccessibilityService extends AccessibilityService {
             }
             String pkg = sLastPackage;
             if (pkg == null || pkg.isEmpty()) {
-                AccessibilityNodeInfo root = sInstance.getRootInActiveWindow();
+                AccessibilityNodeInfo root = getTargetRoot(sInstance);
                 if (root != null && root.getPackageName() != null) {
                     pkg = root.getPackageName().toString();
                     sLastPackage = pkg;
@@ -598,7 +643,7 @@ public class LockAccessibilityService extends AccessibilityService {
             if (service == null) {
                 return res.put("status", "error").put("message", "AccessibilityService not connected");
             }
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = getTargetRoot(service);
             if (root == null) {
                 return res.put("status", "error").put("message", "No active window root");
             }
@@ -686,7 +731,7 @@ public class LockAccessibilityService extends AccessibilityService {
                         .put("method", "gestureLongPress").put("x", x).put("y", y);
                 } catch (NumberFormatException ignored) {}
             }
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = getTargetRoot(service);
             if (root == null) {
                 return res.put("status", "error").put("message", "No active window root");
             }
@@ -719,7 +764,7 @@ public class LockAccessibilityService extends AccessibilityService {
         try {
             LockAccessibilityService service = sInstance;
             if (service == null) return res.put("status", "error").put("message", "AccessibilityService not connected");
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = getTargetRoot(service);
             if (root == null) return res.put("status", "error").put("message", "No active window root");
             AccessibilityNodeInfo target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
             if (target == null || !target.isEditable()) target = findFirstEditable(root);
@@ -747,7 +792,7 @@ public class LockAccessibilityService extends AccessibilityService {
                 } catch (NumberFormatException ignored) {}
             }
             if (x < 0f) {
-                AccessibilityNodeInfo root = service.getRootInActiveWindow();
+                AccessibilityNodeInfo root = getTargetRoot(service);
                 if (root == null) return res.put("status", "error").put("message", "No active window root");
                 boolean byId = q.startsWith("id:");
                 String needle = byId ? q.substring(3).trim() : (q.startsWith("text:") ? q.substring(5).trim() : q);
