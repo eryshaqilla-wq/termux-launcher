@@ -17,6 +17,10 @@ fi
 
 send_cmd() {
     local payload="$1"
+    if [ -z "${FUSION_REMOTE:-}" ] && command -v termux-ipc-fast >/dev/null 2>&1; then
+        termux-ipc-fast "$payload"
+        return $?
+    fi
     local py_cmd=""
     if command -v python3 >/dev/null 2>&1; then
         py_cmd="python3"
@@ -51,11 +55,14 @@ if remote:
 
 payload = raw_cmd.encode() + b'\n'
 targets = ['\0termux_ipc', '/var/tmp/termux_ipc.sock', '/tmp/termux_ipc.sock']
+upper_cmd = raw_cmd.strip().upper()
+long_cmds = ('WAIT_NOTIF', 'WAIT_SMS', 'CLIP_WAIT', 'PRIV_EXEC', 'PRIV_FAST', 'PKG_FORCE_STOP', 'NET_TOGGLE', 'SCREENSHOT', 'UI_WAIT', 'UI_WAIT_GONE', 'UI_CLICK_WAIT', 'UI_SCROLL_FIND', 'IPC_BATCH', 'SELF_HEAL_PERMS', 'UI_FILL_FORM', 'APP_LAUNCH_WAIT', 'TAB_WAIT_TEXT')
+sock_timeout = float(os.environ.get('FUSION_IPC_TIMEOUT', '65.0' if upper_cmd.startswith(long_cmds) else '5.0'))
 resp = ''
 for target in targets:
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(2.5)
+        s.settimeout(sock_timeout)
         s.connect(target)
         s.sendall(payload)
         chunks = []
@@ -65,7 +72,7 @@ for target in targets:
                 if not data:
                     break
                 chunks.append(data)
-                if len(data) < 8192 or b'\n' in data:
+                if b'\n' in data:
                     break
             except Exception:
                 break
@@ -637,12 +644,23 @@ for t in tabs:
             ;;
         eval|--eval)
             shift
+            if [ "$1" = "--tab" ] && [ -n "$2" ]; then
+                local TAB_ID="$2"
+                shift 2
+                local CODE="$*"
+                if [ -z "$CODE" ]; then
+                    echo "Usage: termux-ipc webview eval --tab <tabId> <javascript code>"
+                    return 1
+                fi
+                send_cmd "WEBVIEW_EVAL_TAB $TAB_ID $CODE"
+                return 0
+            fi
             local CODE="$*"
             if [ -z "$CODE" ]; then
-                echo "Usage: termux-ipc webview eval <javascript code>"
+                echo "Usage: termux-ipc webview eval [--tab <tabId>] <javascript code>"
                 return 1
             fi
-            send_cmd "WEBVIEW_EVAL $CODE"
+            send_cmd "WEBVIEW_EVAL_SYNC $CODE"
             return 0
             ;;
         prompt|--prompt)
@@ -761,7 +779,18 @@ for t in tabs:
             return 0
             ;;
         bridge|dom|--bridge|--dom)
-            send_cmd "WEBVIEW_BRIDGE"
+            shift
+            local SYNC_CMD="WEBVIEW_BRIDGE_SYNC"
+            if [ "$1" = "--tab" ] && [ -n "$2" ]; then
+                SYNC_CMD="WEBVIEW_BRIDGE_SYNC $2"
+            fi
+            local SYNC_OUT
+            SYNC_OUT=$(send_cmd "$SYNC_CMD" 2>/dev/null)
+            if [ -n "$SYNC_OUT" ] && [ "$SYNC_OUT" != "null" ] && [ "$SYNC_OUT" != "UNKNOWN_CMD" ]; then
+                printf '%s\n' "$SYNC_OUT"
+                return 0
+            fi
+            send_cmd "WEBVIEW_BRIDGE" >/dev/null
             sleep 0.5
             local DUMP_FILE=""
             if [ -f "/data/data/com.termux/files/home/.webview_bridge_dump.json" ]; then
@@ -773,6 +802,15 @@ for t in tabs:
                 cat "$DUMP_FILE"
             else
                 echo '{"status": "bridge triggered, dump saving..."}'
+            fi
+            return 0
+            ;;
+        logs|--logs)
+            shift
+            if [ "$1" = "--tab" ] && [ -n "$2" ]; then
+                send_cmd "WEBVIEW_LOGS_TAB $2"
+            else
+                send_cmd "WEBVIEW_LOGS"
             fi
             return 0
             ;;
@@ -1474,17 +1512,103 @@ sys.exit(res.returncode)
                 ;;
         esac
         ;;
+    vd|vdisplay)
+        SUB="${1:-ls}"
+        shift || true
+        case "$SUB" in
+            open|run)
+                PKG="${1:-}"
+                if [ -z "$PKG" ]; then
+                    echo "Penggunaan: termux-ipc vd open <package> [--floating|--headless]"
+                    exit 1
+                fi
+                shift || true
+                MODE="--floating"
+                for arg in "$@"; do
+                    case "$arg" in
+                        --headless|-h) MODE="--headless" ;;
+                        --floating|-f) MODE="--floating" ;;
+                    esac
+                done
+                CR=$(send_cmd "VDISPLAY_CREATE vd 720 1280 320 $MODE")
+                DID=$(printf '%s' "$CR" | grep -oE '"display_id":[0-9]+' | head -n1 | cut -d: -f2)
+                if [ -z "$DID" ]; then
+                    echo "$CR"
+                    exit 1
+                fi
+                send_cmd "VDISPLAY_LAUNCH $DID $PKG"
+                ;;
+            create)
+                send_cmd "VDISPLAY_CREATE $*"
+                ;;
+            launch)
+                send_cmd "VDISPLAY_LAUNCH $*"
+                ;;
+            ls|list)
+                send_cmd "VDISPLAY_LIST"
+                ;;
+            mode)
+                send_cmd "VDISPLAY_MODE $*"
+                ;;
+            snap|screenshot)
+                send_cmd "VDISPLAY_SCREENSHOT $*"
+                ;;
+            tap)
+                send_cmd "VDISPLAY_TAP $*"
+                ;;
+            swipe)
+                send_cmd "VDISPLAY_SWIPE $*"
+                ;;
+            close|destroy|stop)
+                if [ -n "${1:-}" ]; then
+                    send_cmd "VDISPLAY_DESTROY $1"
+                else
+                    LST=$(send_cmd "VDISPLAY_LIST")
+                    IDS=$(printf '%s' "$LST" | grep -oE '"virtual_displays":\[[^]]*\]' | grep -oE '"display_id":[0-9]+' | cut -d: -f2)
+                    if [ -z "$IDS" ]; then
+                        echo '{"status":"ok","message":"No active VirtualDisplay"}'
+                    else
+                        for id in $IDS; do
+                            send_cmd "VDISPLAY_DESTROY $id"
+                        done
+                    fi
+                fi
+                ;;
+            *)
+                echo "Penggunaan: termux-ipc vd <open <pkg> [--floating|--headless] | ls | mode [id] <floating|headless> | snap <id> [path] | tap/swipe | close [id]>"
+                ;;
+        esac
+        ;;
+    proxy)
+        send_cmd "UID_PROXY $*"
+        ;;
+    fw|firewall)
+        send_cmd "UID_FW $*"
+        ;;
+    stealth)
+        send_cmd "SCREEN_STEALTH ${1:-status}"
+        ;;
+    thermal)
+        send_cmd "THERMAL_INFO"
+        ;;
+    caps|capabilities)
+        send_cmd "DEVICE_CAPABILITIES"
+        ;;
     raw)
         send_cmd "$*"
         ;;
     *)
-        if [[ "$ORIG_ACTION" == WEBVIEW_* ]] || [[ "$ORIG_ACTION" == TAB_* ]] || [[ "$ORIG_ACTION" == LAUNCHERCTL_* ]] || [[ "$ORIG_ACTION" == LEFT_CANVAS* ]]; then
-            send_cmd "$ORIG_ACTION $*"
-        else
-            echo "Aksi tidak dikenal: $ACTION"
-            echo "Pilihan yang tersedia: toast, vibrate, clip-get, clip-set, run, input, mouse-on, mouse-off, keyboard-disable (disable), keyboard-enable (enable), keyboard-hide (hide), keyboard-show (show), webview, api, x11-start, x11-stop, x11-launch, x11-audio, raw, ping"
-            echo "Untuk kontrol WebView: termux-ipc webview --help"
-            exit 1
-        fi
+        UPPER_ACT="$(echo "$ORIG_ACTION" | tr '[:lower:]-' '[:upper:]_')"
+        case "$UPPER_ACT" in
+            WEBVIEW_*|TAB_*|LAUNCHERCTL_*|LEFT_CANVAS*|SCREENSHOT*|UI_*|IPC_BATCH|SELF_HEAL_PERMS|CANVAS_SWITCH|DISPLAY_*|STATUS_GET|SYS_*|APP_*|NOTIF_*|WAIT_NOTIF|SMS_*|WAIT_SMS|SCREEN_*|PRIV_*|INTENT_OPEN|KEEP_AWAKE|KEY_EVENT|FLASHLIGHT|MEDIA_*|WIFI_INFO|BROADCAST|PANE_*|NET_*|PKG_*|CLIP_WAIT|LOCATION_GET|CONTACTS_SEARCH|ALARM_SET|VIBRATE_MS|CALENDAR_LIST|WALLPAPER_SET|SENSOR_LIST|TTS_SPEAK|FILE_OPEN|VDISPLAY_*|DEVICE_CAPABILITIES|CAPS|USSD_CALL|CALL_*|AUDIO_*|DND_SET|CAM_SNAP|THERMAL_INFO|PERMS_GRANT_ALL|APP_FREEZE|UID_*|RAW_*)
+                send_cmd "$UPPER_ACT $*"
+                ;;
+            *)
+                echo "Aksi tidak dikenal: $ACTION"
+                echo "Pilihan yang tersedia: toast, vibrate, clip-get, clip-set, run, input, mouse-on, mouse-off, keyboard-disable (disable), keyboard-enable (enable), keyboard-hide (hide), keyboard-show (show), webview, api, x11-start, x11-stop, x11-launch, x11-audio, raw, ping"
+                echo "Untuk kontrol WebView: termux-ipc webview --help"
+                exit 1
+                ;;
+        esac
         ;;
 esac

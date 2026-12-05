@@ -525,7 +525,6 @@ public final class FusionDeviceControlHelper {
             if (holder.view != null && ctx != null) {
                 new Handler(android.os.Looper.getMainLooper()).post(() -> {
                     try {
-                        holder.view.setVisibility(android.view.View.GONE);
                         android.view.WindowManager wm = (android.view.WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
                         if (wm != null) wm.removeViewImmediate(holder.view);
                     } catch (Throwable ignored) {}
@@ -705,11 +704,9 @@ public final class FusionDeviceControlHelper {
         HOST_DISPLAY_DIMS.remove(displayId);
         if (isRootAvailable(priv) && displayId > 0) {
             priv.execFast(
-                "BLK=$(dumpsys activity activities | awk '/Display #" + displayId + " /{f=1;next} /Display #/{f=0} f'); " +
-                "for tid in $(printf '%s\\n' \"$BLK\" | grep -oE '#[0-9]+ ' | tr -d '# ' | sort -u); do " +
-                "am stack remove \"$tid\" 2>/dev/null; done; " +
+                "BLK=$(dumpsys activity activities | awk '/Display #" + displayId + " /{f=1;next} /Display #|ResumedActivity:|mFocusedApp/{f=0} f'); " +
                 "for p in $(printf '%s\\n' \"$BLK\" | grep -oE 'u0 [a-zA-Z0-9._]+/' | cut -d' ' -f2 | tr -d '/' | sort -u); do " +
-                "[ \"$p\" != \"com.termux\" ] && am force-stop \"$p\"; done; " +
+                "case \"$p\" in com.termux|com.android.systemui|com.transsion.*) ;; *) am force-stop \"$p\";; esac; done; " +
                 "sleep 0.25"
             );
         }
