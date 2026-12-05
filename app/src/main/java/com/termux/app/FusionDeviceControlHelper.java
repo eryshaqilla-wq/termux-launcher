@@ -703,9 +703,12 @@ public final class FusionDeviceControlHelper {
         HOST_DISPLAY_DIMS.remove(displayId);
         if (isRootAvailable(priv) && displayId > 0) {
             priv.execFast(
-                "for p in $(dumpsys activity activities | awk '/Display #" + displayId + " /,/Display #/' " +
-                "| grep -oE 'u0 [a-zA-Z0-9._]+/' | cut -d' ' -f2 | tr -d '/' | sort -u); do " +
-                "[ \"$p\" != \"com.termux\" ] && am force-stop \"$p\"; done"
+                "BLK=$(dumpsys activity activities | awk '/Display #" + displayId + " /{f=1;next} /Display #/{f=0} f'); " +
+                "for tid in $(printf '%s\\n' \"$BLK\" | grep -oE '#[0-9]+ ' | tr -d '# ' | sort -u); do " +
+                "am stack remove \"$tid\" 2>/dev/null; done; " +
+                "for p in $(printf '%s\\n' \"$BLK\" | grep -oE 'u0 [a-zA-Z0-9._]+/' | cut -d' ' -f2 | tr -d '/' | sort -u); do " +
+                "[ \"$p\" != \"com.termux\" ] && am force-stop \"$p\"; done; " +
+                "sleep 0.15"
             );
         }
         VirtualDisplayHolder h = VIRTUAL_DISPLAYS.remove(displayId);
