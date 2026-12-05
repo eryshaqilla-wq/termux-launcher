@@ -272,7 +272,9 @@ public final class FusionDeviceControlHelper {
             res.put("width", w);
             res.put("height", h);
             res.put("dpi", d);
+            res.put("mode", wantFloating ? "floating" : "headless");
             res.put("trusted_host", false);
+            if (wantFloating) showFloatingPreview(ctx, w, h, displayId, displayId, priv);
         } catch (Throwable t) {
             return err(t.getMessage());
         }
@@ -285,7 +287,18 @@ public final class FusionDeviceControlHelper {
         if (did <= 0) return err("No active VirtualDisplay");
         String m = "floating".equalsIgnoreCase(mode) ? "floating" : "headless";
         String resp = sendHostControl("MODE " + did + " " + m);
-        if (resp == null) return err("Trusted VirtualDisplay host is not running");
+        if (resp == null) {
+            VirtualDisplayHolder vh = VIRTUAL_DISPLAYS.get(did);
+            if (vh == null) return err("Trusted VirtualDisplay host is not running");
+            if ("floating".equals(m)) {
+                showFloatingPreview(ctx, vh.width, vh.height, did, did, priv);
+            } else {
+                hideFloatingPreview(ctx, did);
+            }
+            try {
+                return new JSONObject().put("status", "ok").put("display_id", did).put("mode", m).put("trusted_host", false);
+            } catch (Throwable t) { return err(t.getMessage()); }
+        }
         if ("floating".equals(m)) {
             int[] dims = HOST_DISPLAY_DIMS.get(did);
             int w = dims != null ? dims[0] : 720;
@@ -426,6 +439,15 @@ public final class FusionDeviceControlHelper {
 
                 final android.view.SurfaceView sv = new android.view.SurfaceView(ctx);
                 sv.getHolder().setFixedSize(w, h);
+                final int cornerR = dp(ctx, 10);
+                sv.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(android.view.View view, android.graphics.Outline outline) {
+                        if (view.getWidth() <= 0 || view.getHeight() <= 0) return;
+                        outline.setRoundRect(0, -cornerR, view.getWidth(), view.getHeight(), cornerR);
+                    }
+                });
+                sv.setClipToOutline(true);
                 root.addView(sv, new android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -529,6 +551,15 @@ public final class FusionDeviceControlHelper {
                                 if (resp != null) gpuOk = new JSONObject(resp).optBoolean("gpu", false);
                             } catch (Throwable ignored) {}
                             if (!gpuOk) {
+                                VirtualDisplayHolder vh = VIRTUAL_DISPLAYS.get(displayId);
+                                if (vh != null && vh.display != null && holder.getSurface() != null && holder.getSurface().isValid()) {
+                                    try {
+                                        vh.display.setSurface(holder.getSurface());
+                                        gpuOk = true;
+                                    } catch (Throwable ignored) {}
+                                }
+                            }
+                            if (!gpuOk) {
                                 FusionSurfaceProvider.removeSurface(displayId);
                                 root.post(() -> {
                                     FloatingWindowHolder h = holderRef[0];
@@ -549,6 +580,10 @@ public final class FusionDeviceControlHelper {
                     @Override
                     public void surfaceDestroyed(android.view.SurfaceHolder holder) {
                         FusionSurfaceProvider.removeSurface(displayId);
+                        VirtualDisplayHolder vh = VIRTUAL_DISPLAYS.get(displayId);
+                        if (vh != null && vh.display != null && vh.reader != null) {
+                            try { vh.display.setSurface(vh.reader.getSurface()); } catch (Throwable ignored) {}
+                        }
                         new Thread(() -> sendHostControl("DETACH_SURFACE " + displayId), "fusion-surface-detach-" + displayId).start();
                     }
                 });

@@ -42,7 +42,7 @@ public final class FusionSurfaceProvider extends ContentProvider {
     @Override
     public Bundle call(@NonNull String method, @Nullable String arg, @Nullable Bundle extras) {
         int uid = Binder.getCallingUid();
-        if (uid != 0 && uid != 1000 && uid != Process.myUid()) {
+        if (uid != 0 && uid != 1000 && uid != 2000 && uid != Process.myUid()) {
             throw new SecurityException("Unauthorized UID: " + uid);
         }
         Bundle out = new Bundle();
