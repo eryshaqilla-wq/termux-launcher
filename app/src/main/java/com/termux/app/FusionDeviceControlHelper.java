@@ -388,10 +388,9 @@ public final class FusionDeviceControlHelper {
                 root.setOrientation(android.widget.LinearLayout.VERTICAL);
                 android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
                 bg.setColor(android.graphics.Color.parseColor("#E6111827"));
-                bg.setCornerRadius(dp(ctx, 10));
+                bg.setCornerRadius(0f);
                 bg.setStroke(dp(ctx, 1), android.graphics.Color.parseColor("#44FFFFFF"));
                 root.setBackground(bg);
-                root.setClipToOutline(true);
 
                 // Clean normal top bar (no blue overlay)
                 android.widget.LinearLayout topBar = new android.widget.LinearLayout(ctx);
@@ -439,15 +438,6 @@ public final class FusionDeviceControlHelper {
 
                 final android.view.SurfaceView sv = new android.view.SurfaceView(ctx);
                 sv.getHolder().setFixedSize(w, h);
-                final int cornerR = dp(ctx, 10);
-                sv.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                    @Override
-                    public void getOutline(android.view.View view, android.graphics.Outline outline) {
-                        if (view.getWidth() <= 0 || view.getHeight() <= 0) return;
-                        outline.setRoundRect(0, -cornerR, view.getWidth(), view.getHeight(), cornerR);
-                    }
-                });
-                sv.setClipToOutline(true);
                 root.addView(sv, new android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 

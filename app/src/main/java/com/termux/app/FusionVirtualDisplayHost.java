@@ -302,6 +302,7 @@ public final class FusionVirtualDisplayHost {
                 e.idle = false;
                 e.slotId = slotId;
                 e.mode = mode;
+                isolateDisplayIme(e.displayId);
                 return new JSONObject().put("status", "ok").put("display_id", e.displayId).put("slot_id", slotId)
                     .put("name", name).put("width", w).put("height", h).put("dpi", dpi).put("mode", mode)
                     .put("trusted_host", true).put("reused_pool", true);
@@ -321,6 +322,7 @@ public final class FusionVirtualDisplayHost {
                     out.put("status", "error").put("message", "createVirtualDisplay returned null");
                 } else {
                     int did = vd.getDisplay().getDisplayId();
+                    isolateDisplayIme(did);
                     DISPLAYS.put(did, new DisplayEntry(did, slotId, name, w, h, dpi, mode, vd, ir));
                     out.put("status", "ok").put("display_id", did).put("slot_id", slotId).put("name", name)
                        .put("width", w).put("height", h).put("dpi", dpi).put("mode", mode)
@@ -336,6 +338,17 @@ public final class FusionVirtualDisplayHost {
             return new JSONObject().put("status", "error").put("message", "Timeout creating VirtualDisplay");
         }
         return out;
+    }
+
+    private static void isolateDisplayIme(int displayId) {
+        try {
+            Class<?> wmg = Class.forName("android.view.WindowManagerGlobal");
+            Object iwm = wmg.getMethod("getWindowManagerService").invoke(null);
+            if (iwm != null) {
+                // DISPLAY_IME_POLICY_HIDE = 2: isolate VirtualDisplay from pulling or showing system IME.
+                iwm.getClass().getMethod("setDisplayImePolicy", int.class, int.class).invoke(iwm, displayId, 2);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static String attachSurfaceFromProvider(DisplayEntry e) {
