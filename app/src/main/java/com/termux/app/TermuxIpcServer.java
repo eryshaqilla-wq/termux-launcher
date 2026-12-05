@@ -1966,12 +1966,20 @@ public class TermuxIpcServer {
                                 continue;
                             } else if (strTrim.startsWith("VDISPLAY_CREATE")) {
                                 String rem = strTrim.length() > 15 ? strTrim.substring(15).trim() : "";
+                                String mode = "headless";
+                                if (rem.contains("--floating")) { mode = "floating"; rem = rem.replace("--floating", "").trim(); }
+                                else if (rem.contains("--headless")) { mode = "headless"; rem = rem.replace("--headless", "").trim(); }
                                 String[] p = rem.isEmpty() ? new String[0] : rem.split("\\s+");
                                 String name = p.length > 0 ? p[0] : "fusion_vdisplay";
-                                int w = p.length > 1 ? Integer.parseInt(p[1]) : 1080;
-                                int h = p.length > 2 ? Integer.parseInt(p[2]) : 2400;
-                                int dpi = p.length > 3 ? Integer.parseInt(p[3]) : 420;
-                                outputStream.write((FusionDeviceControlHelper.createVirtualDisplay(TermuxIpcServer.getActivity(), name, w, h, dpi).toString() + "\n").getBytes());
+                                int w = p.length > 1 ? Integer.parseInt(p[1]) : 720;
+                                int h = p.length > 2 ? Integer.parseInt(p[2]) : 1280;
+                                int dpi = p.length > 3 ? Integer.parseInt(p[3]) : 320;
+                                outputStream.write((FusionDeviceControlHelper.createVirtualDisplay(TermuxIpcServer.getActivity(), name, w, h, dpi, mode, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.flush();
+                                continue;
+                            } else if (strTrim.startsWith("VDISPLAY_MODE ")) {
+                                String m = strTrim.substring(14).trim();
+                                outputStream.write((FusionDeviceControlHelper.setVirtualDisplayMode(m).toString() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
                             } else if (strTrim.equalsIgnoreCase("VDISPLAY_LIST")) {
@@ -1990,7 +1998,7 @@ public class TermuxIpcServer {
                                 continue;
                             } else if (strTrim.startsWith("VDISPLAY_DESTROY ")) {
                                 int did = Integer.parseInt(strTrim.substring(17).trim());
-                                outputStream.write((FusionDeviceControlHelper.destroyVirtualDisplay(did).toString() + "\n").getBytes());
+                                outputStream.write((FusionDeviceControlHelper.destroyVirtualDisplay(did, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
                             } else if (strTrim.startsWith("VDISPLAY_SCREENSHOT ") || strTrim.startsWith("VDISPLAY_SNAP ")) {
@@ -2146,7 +2154,7 @@ public class TermuxIpcServer {
                                 }
                                 String[] p = strTrim.substring(8).trim().split("\\s+");
                                 JSONObject res = p.length == 2
-                                    ? runFastPrivCommandJson("/usr/local/bin/termux-input-fast tap " + Integer.parseInt(p[0]) + " " + Integer.parseInt(p[1]))
+                                    ? runFastPrivCommandJson("BIN=/data/local/tmp/termux-input-fast; [ -x \"$BIN\" ] || BIN=/data/local/nhsystem/kalifs/usr/local/bin/termux-input-fast; \"$BIN\" tap " + Integer.parseInt(p[0]) + " " + Integer.parseInt(p[1]))
                                     : new JSONObject().put("status", "error").put("message", "Usage: RAW_TAP <x> <y>");
                                 outputStream.write((res.toString() + "\n").getBytes());
                                 outputStream.flush();
@@ -2159,7 +2167,7 @@ public class TermuxIpcServer {
                                 }
                                 String[] p = strTrim.substring(10).trim().split("\\s+");
                                 JSONObject res = p.length >= 4
-                                    ? runFastPrivCommandJson("/usr/local/bin/termux-input-fast swipe " + Integer.parseInt(p[0]) + " " + Integer.parseInt(p[1]) + " " + Integer.parseInt(p[2]) + " " + Integer.parseInt(p[3]) + " " + (p.length > 4 ? Integer.parseInt(p[4]) : 250))
+                                    ? runFastPrivCommandJson("BIN=/data/local/tmp/termux-input-fast; [ -x \"$BIN\" ] || BIN=/data/local/nhsystem/kalifs/usr/local/bin/termux-input-fast; \"$BIN\" swipe " + Integer.parseInt(p[0]) + " " + Integer.parseInt(p[1]) + " " + Integer.parseInt(p[2]) + " " + Integer.parseInt(p[3]) + " " + (p.length > 4 ? Integer.parseInt(p[4]) : 250))
                                     : new JSONObject().put("status", "error").put("message", "Usage: RAW_SWIPE <x1> <y1> <x2> <y2> [ms]");
                                 outputStream.write((res.toString() + "\n").getBytes());
                                 outputStream.flush();
@@ -2171,7 +2179,7 @@ public class TermuxIpcServer {
                                     continue;
                                 }
                                 int kc = Integer.parseInt(strTrim.substring(8).trim());
-                                outputStream.write((runFastPrivCommandJson("/usr/local/bin/termux-input-fast key " + kc).toString() + "\n").getBytes());
+                                outputStream.write((runFastPrivCommandJson("BIN=/data/local/tmp/termux-input-fast; [ -x \"$BIN\" ] || BIN=/data/local/nhsystem/kalifs/usr/local/bin/termux-input-fast; \"$BIN\" key " + kc).toString() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
                             } else if (strTrim.startsWith("APP_LAUNCH_WAIT ")) {

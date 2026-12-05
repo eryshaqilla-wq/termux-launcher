@@ -193,17 +193,42 @@ public final class FusionDeviceControlHelper {
     // 1. Virtual Display (Hidden Second Screen)
     // -------------------------------------------------------------------------
 
-    public static JSONObject createVirtualDisplay(Context ctx, String name, int width, int height, int dpi) {
+    public static JSONObject createVirtualDisplay(Context ctx, String name, int width, int height, int dpi, String mode, PrivExecutor priv) {
         JSONObject res = new JSONObject();
         try {
             if (ctx == null) return err("No Android context");
-            DisplayManager dm = (DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
-            if (dm == null) return err("DisplayManager unavailable");
             int w = Math.max(360, Math.min(2400, width));
             int h = Math.max(640, Math.min(3200, height));
             int d = Math.max(120, Math.min(640, dpi));
             String safeName = (name == null || name.trim().isEmpty()) ? "fusion_vdisplay" : name.trim();
+            boolean wantFloating = "floating".equalsIgnoreCase(mode);
 
+            if (isRootAvailable(priv)) {
+                sendHostControl("STOP");
+                try { Thread.sleep(150L); } catch (InterruptedException ignored) {}
+                String modeFlag = wantFloating ? "--floating" : "--headless";
+                priv.execFast(
+                    "APK=$(pm path com.termux | head -n1 | cut -d: -f2); " +
+                    "CLASSPATH=\"$APK\" nohup app_process / com.termux.app.FusionVirtualDisplayHost " +
+                    modeFlag + " --width " + w + " --height " + h + " --dpi " + d +
+                    " </dev/null >/data/local/tmp/fusion_vdisplay.log 2>&1 &"
+                );
+                for (int i = 0; i < 20; i++) {
+                    try { Thread.sleep(150L); } catch (InterruptedException ignored) {}
+                    String st = sendHostControl("STATUS");
+                    if (st != null && st.contains("\"display_id\":")) {
+                        JSONObject parsed = new JSONObject(st);
+                        if (parsed.optInt("display_id", -1) > 0) {
+                            parsed.put("name", safeName).put("dpi", d).put("trusted_host", true);
+                            return parsed;
+                        }
+                    }
+                }
+                return err("Trusted VirtualDisplay host failed to start (check /data/local/tmp/fusion_vdisplay.log)");
+            }
+
+            DisplayManager dm = (DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
+            if (dm == null) return err("DisplayManager unavailable");
             ImageReader reader = ImageReader.newInstance(w, h, android.graphics.PixelFormat.RGBA_8888, 2);
             int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
                 | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
@@ -220,10 +245,32 @@ public final class FusionDeviceControlHelper {
             res.put("width", w);
             res.put("height", h);
             res.put("dpi", d);
+            res.put("trusted_host", false);
         } catch (Throwable t) {
             return err(t.getMessage());
         }
         return res;
+    }
+
+    public static JSONObject setVirtualDisplayMode(String mode) {
+        String m = "floating".equalsIgnoreCase(mode) ? "floating" : "headless";
+        String resp = sendHostControl("MODE " + m);
+        if (resp == null) return err("Trusted VirtualDisplay host is not running");
+        try { return new JSONObject(resp); } catch (Throwable t) { return err(resp); }
+    }
+
+    private static String sendHostControl(String cmd) {
+        try (java.net.Socket s = new java.net.Socket("127.0.0.1", FusionVirtualDisplayHost.PORT)) {
+            s.setSoTimeout(3000);
+            java.io.OutputStream out = s.getOutputStream();
+            out.write((cmd + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.flush();
+            java.io.BufferedReader br = new java.io.BufferedReader(
+                new java.io.InputStreamReader(s.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+            return br.readLine();
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     public static JSONObject listVirtualDisplays(Context ctx) {
@@ -303,12 +350,19 @@ public final class FusionDeviceControlHelper {
     }
 
     public static JSONObject screenshotVirtualDisplay(int displayId, String outPath) {
-        VirtualDisplayHolder h = VIRTUAL_DISPLAYS.get(displayId);
-        if (h == null) return err("VirtualDisplay not found: " + displayId);
         String target = (outPath == null || outPath.trim().isEmpty())
             ? ("/sdcard/vdisplay_" + displayId + ".png")
             : outPath.trim();
         if (!SAFE_PATH_PATTERN.matcher(target).matches()) return err("Invalid output path");
+
+        VirtualDisplayHolder h = VIRTUAL_DISPLAYS.get(displayId);
+        if (h == null) {
+            String hostSnap = sendHostControl("SNAP " + target);
+            if (hostSnap != null) {
+                try { return new JSONObject(hostSnap); } catch (Throwable ignored) {}
+            }
+            return err("VirtualDisplay not found: " + displayId);
+        }
 
         Image img = null;
         try {
@@ -345,9 +399,20 @@ public final class FusionDeviceControlHelper {
         }
     }
 
-    public static JSONObject destroyVirtualDisplay(int displayId) {
+    public static JSONObject destroyVirtualDisplay(int displayId, PrivExecutor priv) {
         VirtualDisplayHolder h = VIRTUAL_DISPLAYS.remove(displayId);
-        if (h == null) return err("VirtualDisplay not found: " + displayId);
+        if (h == null) {
+            String hostStop = sendHostControl("STOP");
+            if (hostStop != null) {
+                try { return new JSONObject(hostStop).put("destroyed_display_id", displayId); } catch (Throwable ignored) {}
+            }
+            if (isRootAvailable(priv)) {
+                JSONObject r = priv.execFast("settings delete global overlay_display_devices");
+                try { r.put("destroyed_display_id", displayId); } catch (Exception ignored) {}
+                return r;
+            }
+            return err("VirtualDisplay not found: " + displayId);
+        }
         try {
             h.display.release();
             h.reader.close();
@@ -893,8 +958,11 @@ public final class FusionDeviceControlHelper {
             int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
             String cleanUrl = proxyUrl.trim();
             JSONObject r = priv.execFast(
-                "pkill -f termux-tproxy-relay 2>/dev/null; " +
-                "nohup /usr/local/bin/termux-tproxy-relay 12345 '" + cleanUrl + "' >/dev/null 2>&1 & " +
+                "BIN=/data/local/tmp/termux-tproxy-relay; " +
+                "[ -x \"$BIN\" ] || BIN=/data/local/nhsystem/kalifs/usr/local/bin/termux-tproxy-relay; " +
+                "[ -x \"$BIN\" ] || BIN=/usr/local/bin/termux-tproxy-relay; " +
+                "for p in $(ps -eo pid,comm | awk '/termux-tproxy/ {print $1}'); do kill -9 $p 2>/dev/null; done; " +
+                "nohup \"$BIN\" 12345 '" + cleanUrl + "' </dev/null >/data/local/tmp/tproxy.log 2>&1 & " +
                 "sleep 0.2; " +
                 "iptables -t nat -N FUSION_PROXY 2>/dev/null; " +
                 "iptables -t nat -F FUSION_PROXY; " +

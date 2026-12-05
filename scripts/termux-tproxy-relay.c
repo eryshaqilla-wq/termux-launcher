@@ -31,14 +31,15 @@ static int b64_encode(const unsigned char *in, int len, char *out) {
     static const char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     int i = 0, j = 0;
     while (i < len) {
-        uint32_t a = i < len ? in[i++] : 0;
-        uint32_t b = i < len ? in[i++] : 0;
-        uint32_t c = i < len ? in[i++] : 0;
+        int rem = len - i;
+        uint32_t a = in[i++];
+        uint32_t b = rem > 1 ? in[i++] : 0;
+        uint32_t c = rem > 2 ? in[i++] : 0;
         uint32_t triple = (a << 16) | (b << 8) | c;
         out[j++] = tbl[(triple >> 18) & 0x3F];
         out[j++] = tbl[(triple >> 12) & 0x3F];
-        out[j++] = (i > len + 1) ? '=' : tbl[(triple >> 6) & 0x3F];
-        out[j++] = (i > len) ? '=' : tbl[triple & 0x3F];
+        out[j++] = rem > 1 ? tbl[(triple >> 6) & 0x3F] : '=';
+        out[j++] = rem > 2 ? tbl[triple & 0x3F] : '=';
     }
     out[j] = '\0';
     return j;
@@ -87,6 +88,20 @@ static int parse_proxy_url(const char *url, proxy_cfg_t *cfg) {
 }
 
 static int connect_upstream(void) {
+    struct sockaddr_in direct_addr;
+    memset(&direct_addr, 0, sizeof(direct_addr));
+    direct_addr.sin_family = AF_INET;
+    direct_addr.sin_port = htons((uint16_t)g_proxy.port);
+    if (inet_pton(AF_INET, g_proxy.host, &direct_addr.sin_addr) == 1) {
+        int s = socket(AF_INET, SOCK_STREAM, 0);
+        if (s < 0) return -1;
+        struct timeval tv = {10, 0};
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        if (connect(s, (struct sockaddr *)&direct_addr, sizeof(direct_addr)) == 0) return s;
+        close(s);
+        return -1;
+    }
     struct addrinfo hints, *res = NULL, *rp;
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;
@@ -124,10 +139,15 @@ static int handshake_http(int ufd, const char *dst_ip, int dst_port) {
             dst_ip, dst_port, dst_ip, dst_port);
     }
     if (send(ufd, req, strlen(req), 0) <= 0) return -1;
-    char resp[1024];
-    int n = (int)recv(ufd, resp, sizeof(resp) - 1, 0);
-    if (n <= 0) return -1;
-    resp[n] = '\0';
+    char resp[2048];
+    int total = 0;
+    while (total < (int)sizeof(resp) - 1) {
+        int n = (int)recv(ufd, resp + total, sizeof(resp) - 1 - total, 0);
+        if (n <= 0) return -1;
+        total += n;
+        resp[total] = '\0';
+        if (strstr(resp, "\r\n\r\n") != NULL) break;
+    }
     return (strstr(resp, " 200 ") != NULL) ? 0 : -1;
 }
 
@@ -174,6 +194,7 @@ static void *handle_client(void *arg) {
     struct sockaddr_in orig;
     socklen_t olen = sizeof(orig);
     if (getsockopt(cfd, SOL_IP, SO_ORIGINAL_DST, &orig, &olen) != 0) {
+        fprintf(stderr, "SO_ORIGINAL_DST failed: %d\n", errno); fflush(stderr);
         close(cfd);
         return NULL;
     }
@@ -182,12 +203,13 @@ static void *handle_client(void *arg) {
     int dst_port = ntohs(orig.sin_port);
 
     int ufd = connect_upstream();
-    if (ufd < 0) { close(cfd); return NULL; }
+    if (ufd < 0) { fprintf(stderr, "connect_upstream failed to %s:%d (errno=%d)\n", g_proxy.host, g_proxy.port, errno); fflush(stderr); close(cfd); return NULL; }
 
     int ok = g_proxy.is_socks5
         ? handshake_socks5(ufd, orig.sin_addr, orig.sin_port)
         : handshake_http(ufd, dst_ip, dst_port);
     if (ok != 0) {
+        fprintf(stderr, "handshake failed for %s:%d\n", dst_ip, dst_port); fflush(stderr);
         close(ufd);
         close(cfd);
         return NULL;
@@ -235,7 +257,7 @@ int main(int argc, char **argv) {
     setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
     addr.sin_port = htons((uint16_t)listen_port);
     if (bind(lfd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(lfd, 128) != 0) {
         perror("bind/listen");
