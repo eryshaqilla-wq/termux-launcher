@@ -534,6 +534,7 @@ print("--- 2. Menyiapkan Wallet, Sniper & Configs ke bundle/wallet ---")
 for f_cjs in [
     "wallet.cjs", "wallet_ui_server.cjs", "wallet_ui.html", "wallet_solana.cjs", "wallet_multichain.cjs", "auto_engine.cjs", "x_native.cjs",
     "x_webview.cjs", "pemantau.cjs", "telegram.cjs", "9router.cjs", "agy_ganti.cjs", "eso_db.cjs", "eso_mail.cjs",
+    "android_engine.cjs", "android_radar.cjs", "android_sniff.cjs", "fusion_hub_engine.cjs",
     "termux_webview_mcp_server.cjs", "webview_mcp_engine.cjs", "playwright_mcp_engine.cjs", "fusion_hub_engine.cjs", "sadap_addon.py",
     "proxy_manager.cjs", "chain_resolver.cjs", "passkey_vault.cjs", "recipe_template.json",
     "email_pool_manager.cjs",

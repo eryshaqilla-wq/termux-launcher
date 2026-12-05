@@ -1979,7 +1979,7 @@ public class TermuxIpcServer {
                                 continue;
                             } else if (strTrim.startsWith("VDISPLAY_MODE ")) {
                                 String m = strTrim.substring(14).trim();
-                                outputStream.write((FusionDeviceControlHelper.setVirtualDisplayMode(m).toString() + "\n").getBytes());
+                                outputStream.write((FusionDeviceControlHelper.setVirtualDisplayMode(TermuxIpcServer.getActivity(), m, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
                             } else if (strTrim.equalsIgnoreCase("VDISPLAY_LIST")) {
@@ -1998,7 +1998,7 @@ public class TermuxIpcServer {
                                 continue;
                             } else if (strTrim.startsWith("VDISPLAY_DESTROY ")) {
                                 int did = Integer.parseInt(strTrim.substring(17).trim());
-                                outputStream.write((FusionDeviceControlHelper.destroyVirtualDisplay(did, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                outputStream.write((FusionDeviceControlHelper.destroyVirtualDisplay(TermuxIpcServer.getActivity(), did, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
                             } else if (strTrim.startsWith("VDISPLAY_SCREENSHOT ") || strTrim.startsWith("VDISPLAY_SNAP ")) {
