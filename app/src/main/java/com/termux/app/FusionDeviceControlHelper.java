@@ -356,22 +356,15 @@ public final class FusionDeviceControlHelper {
         final int[] presetW = {dp(ctx, 145), dp(ctx, 205), dp(ctx, 275)};
         final int[] presetScreenH = {dp(ctx, 258), dp(ctx, 364), dp(ctx, 489)};
 
-        boolean gpuOk = false;
-        try {
-            String gpuResp = sendHostControl("GPU_SHOW " + displayId + " " + initX + " " + (initY + topBarH) + " " + presetW[0] + " " + presetScreenH[0]);
-            if (gpuResp != null) gpuOk = new JSONObject(gpuResp).optBoolean("gpu", false);
-        } catch (Throwable ignored) {}
-        final boolean useGpu = gpuOk;
-
         new Handler(android.os.Looper.getMainLooper()).post(() -> {
             try {
                 android.view.WindowManager wm = (android.view.WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
                 if (wm == null) return;
                 final int[] sizeStep = {0};
                 final int[] presetH = {
-                    useGpu ? topBarH : (presetScreenH[0] + topBarH),
-                    useGpu ? topBarH : (presetScreenH[1] + topBarH),
-                    useGpu ? topBarH : (presetScreenH[2] + topBarH)
+                    presetScreenH[0] + topBarH,
+                    presetScreenH[1] + topBarH,
+                    presetScreenH[2] + topBarH
                 };
 
                 android.widget.LinearLayout root = new android.widget.LinearLayout(ctx);
@@ -427,12 +420,15 @@ public final class FusionDeviceControlHelper {
 
                 root.addView(topBar, tbLp);
 
-                android.widget.ImageView iv = new android.widget.ImageView(ctx);
-                if (!useGpu) {
-                    iv.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
-                    root.addView(iv, new android.widget.LinearLayout.LayoutParams(
-                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-                }
+                final android.view.SurfaceView sv = new android.view.SurfaceView(ctx);
+                root.addView(sv, new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+                final android.widget.ImageView iv = new android.widget.ImageView(ctx);
+                iv.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+                iv.setVisibility(android.view.View.GONE);
+                root.addView(iv, new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
                 int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -458,18 +454,13 @@ public final class FusionDeviceControlHelper {
                                 lp.x = ix + (int) (e.getRawX() - dx);
                                 lp.y = iy + (int) (e.getRawY() - dy);
                                 try { wm.updateViewLayout(root, lp); } catch (Throwable ignored) {}
-                                if (useGpu) {
-                                    final int gx = lp.x, gy = lp.y + topBarH;
-                                    final int gw = presetW[sizeStep[0]], gh = presetScreenH[sizeStep[0]];
-                                    new Thread(() -> sendHostControl("GPU_MOVE " + displayId + " " + gx + " " + gy + " " + gw + " " + gh)).start();
-                                }
                                 return true;
                         }
                         return false;
                     }
                 });
 
-                iv.setOnTouchListener(new android.view.View.OnTouchListener() {
+                android.view.View.OnTouchListener previewTouchListener = new android.view.View.OnTouchListener() {
                     float downX, downY;
                     @Override
                     public boolean onTouch(android.view.View v, android.view.MotionEvent e) {
@@ -499,7 +490,9 @@ public final class FusionDeviceControlHelper {
                         }
                         return true;
                     }
-                });
+                };
+                sv.setOnTouchListener(previewTouchListener);
+                iv.setOnTouchListener(previewTouchListener);
 
                 backBtn.setOnClickListener(v -> {
                     if (priv != null) new Thread(() -> priv.execFast("input -d " + displayId + " keyevent 4")).start();
@@ -512,68 +505,100 @@ public final class FusionDeviceControlHelper {
                     lp.width = presetW[sizeStep[0]];
                     lp.height = presetH[sizeStep[0]];
                     try { wm.updateViewLayout(root, lp); } catch (Throwable ignored) {}
-                    if (useGpu) {
-                        final int gx = lp.x, gy = lp.y + topBarH;
-                        final int gw = presetW[sizeStep[0]], gh = presetScreenH[sizeStep[0]];
-                        new Thread(() -> sendHostControl("GPU_MOVE " + displayId + " " + gx + " " + gy + " " + gw + " " + gh)).start();
-                    }
                 });
 
                 closeBtn.setOnClickListener(v -> new Thread(() -> destroyVirtualDisplay(ctx, displayId, priv)).start());
 
-                wm.addView(root, lp);
                 final FloatingWindowHolder[] holderRef = new FloatingWindowHolder[1];
-                Thread t = null;
-                if (!useGpu) {
-                    t = new Thread(() -> {
-                        FloatingWindowHolder holder = holderRef[0];
-                        Bitmap reusable = null;
-                        while (holder != null && holder.running) {
-                            try (java.net.Socket s = new java.net.Socket("127.0.0.1", FusionVirtualDisplayHost.PORT)) {
-                                s.setSoTimeout(1500);
-                                s.getOutputStream().write(("FRAME " + displayId + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                                s.getOutputStream().flush();
-                                java.io.DataInputStream dis = new java.io.DataInputStream(s.getInputStream());
-                                int len = dis.readInt();
-                                if (len > 0 && len < 4_000_000) {
-                                    byte[] buf = new byte[len];
-                                    dis.readFully(buf);
-                                    android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
-                                    opts.inMutable = true;
-                                    if (reusable != null && !reusable.isRecycled()) opts.inBitmap = reusable;
-                                    Bitmap bmp = null;
-                                    try {
-                                        bmp = android.graphics.BitmapFactory.decodeByteArray(buf, 0, len, opts);
-                                    } catch (IllegalArgumentException iae) {
-                                        opts.inBitmap = null;
-                                        bmp = android.graphics.BitmapFactory.decodeByteArray(buf, 0, len, opts);
-                                    }
-                                    if (bmp != null) reusable = bmp;
-                                    final Bitmap toShow = bmp;
-                                    if (toShow != null && holder.running) {
-                                        iv.post(() -> {
-                                            if (holder.running) {
-                                                iv.setImageBitmap(toShow);
-                                                iv.invalidate();
-                                            }
-                                        });
-                                    }
-                                }
-                            } catch (Throwable ignored) {}
-                            try { Thread.sleep(110L); } catch (InterruptedException ignored) { break; }
-                        }
-                    }, "fusion-vdisplay-preview-" + displayId);
-                    t.setDaemon(true);
-                    t.start();
-                }
-                holderRef[0] = new FloatingWindowHolder(root, t);
+                holderRef[0] = new FloatingWindowHolder(root, null);
                 FLOATING_WINDOWS.put(displayId, holderRef[0]);
+
+                sv.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
+                    @Override
+                    public void surfaceCreated(android.view.SurfaceHolder holder) {
+                        FusionSurfaceProvider.putSurface(displayId, holder.getSurface());
+                        new Thread(() -> {
+                            boolean gpuOk = false;
+                            try {
+                                String resp = sendHostControl("ATTACH_SURFACE " + displayId);
+                                if (resp != null) gpuOk = new JSONObject(resp).optBoolean("gpu", false);
+                            } catch (Throwable ignored) {}
+                            if (!gpuOk) {
+                                FusionSurfaceProvider.removeSurface(displayId);
+                                root.post(() -> {
+                                    FloatingWindowHolder h = holderRef[0];
+                                    if (h == null || !h.running) return;
+                                    sv.setVisibility(android.view.View.GONE);
+                                    iv.setVisibility(android.view.View.VISIBLE);
+                                    if (h.thread == null) {
+                                        h.thread = startFallbackPolling(h, iv, displayId);
+                                    }
+                                });
+                            }
+                        }, "fusion-surface-attach-" + displayId).start();
+                    }
+
+                    @Override
+                    public void surfaceChanged(android.view.SurfaceHolder holder, int format, int width, int height) {}
+
+                    @Override
+                    public void surfaceDestroyed(android.view.SurfaceHolder holder) {
+                        FusionSurfaceProvider.removeSurface(displayId);
+                        new Thread(() -> sendHostControl("DETACH_SURFACE " + displayId), "fusion-surface-detach-" + displayId).start();
+                    }
+                });
+
+                wm.addView(root, lp);
             } catch (Throwable ignored) {}
         });
     }
 
+    private static Thread startFallbackPolling(FloatingWindowHolder holder, android.widget.ImageView iv, int displayId) {
+        Thread t = new Thread(() -> {
+            Bitmap reusable = null;
+            while (holder != null && holder.running) {
+                try (java.net.Socket s = new java.net.Socket("127.0.0.1", FusionVirtualDisplayHost.PORT)) {
+                    s.setSoTimeout(1500);
+                    s.getOutputStream().write(("FRAME " + displayId + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    s.getOutputStream().flush();
+                    java.io.DataInputStream dis = new java.io.DataInputStream(s.getInputStream());
+                    int len = dis.readInt();
+                    if (len > 0 && len < 4_000_000) {
+                        byte[] buf = new byte[len];
+                        dis.readFully(buf);
+                        android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+                        opts.inMutable = true;
+                        if (reusable != null && !reusable.isRecycled()) opts.inBitmap = reusable;
+                        Bitmap bmp = null;
+                        try {
+                            bmp = android.graphics.BitmapFactory.decodeByteArray(buf, 0, len, opts);
+                        } catch (IllegalArgumentException iae) {
+                            opts.inBitmap = null;
+                            bmp = android.graphics.BitmapFactory.decodeByteArray(buf, 0, len, opts);
+                        }
+                        if (bmp != null) reusable = bmp;
+                        final Bitmap toShow = bmp;
+                        if (toShow != null && holder.running) {
+                            iv.post(() -> {
+                                if (holder.running) {
+                                    iv.setImageBitmap(toShow);
+                                    iv.invalidate();
+                                }
+                            });
+                        }
+                    }
+                } catch (Throwable ignored) {}
+                try { Thread.sleep(110L); } catch (InterruptedException ignored) { break; }
+            }
+        }, "fusion-vdisplay-preview-" + displayId);
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
     private static void hideFloatingPreview(Context ctx, int displayId) {
-        sendHostControl("GPU_HIDE " + displayId);
+        FusionSurfaceProvider.removeSurface(displayId);
+        new Thread(() -> sendHostControl("DETACH_SURFACE " + displayId), "fusion-surface-detach-" + displayId).start();
         FloatingWindowHolder holder = FLOATING_WINDOWS.remove(displayId);
         if (holder != null) {
             holder.running = false;
