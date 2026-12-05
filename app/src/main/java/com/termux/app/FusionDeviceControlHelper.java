@@ -415,6 +415,7 @@ public final class FusionDeviceControlHelper {
                         | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     android.graphics.PixelFormat.TRANSLUCENT);
                 lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+                lp.windowAnimations = 0;
                 lp.x = dp(ctx, 16 + (offsetStep * 28));
                 lp.y = dp(ctx, 64 + (offsetStep * 28));
 
@@ -524,6 +525,7 @@ public final class FusionDeviceControlHelper {
             if (holder.view != null && ctx != null) {
                 new Handler(android.os.Looper.getMainLooper()).post(() -> {
                     try {
+                        holder.view.setVisibility(android.view.View.GONE);
                         android.view.WindowManager wm = (android.view.WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
                         if (wm != null) wm.removeViewImmediate(holder.view);
                     } catch (Throwable ignored) {}
@@ -708,7 +710,7 @@ public final class FusionDeviceControlHelper {
                 "am stack remove \"$tid\" 2>/dev/null; done; " +
                 "for p in $(printf '%s\\n' \"$BLK\" | grep -oE 'u0 [a-zA-Z0-9._]+/' | cut -d' ' -f2 | tr -d '/' | sort -u); do " +
                 "[ \"$p\" != \"com.termux\" ] && am force-stop \"$p\"; done; " +
-                "sleep 0.15"
+                "sleep 0.25"
             );
         }
         VirtualDisplayHolder h = VIRTUAL_DISPLAYS.remove(displayId);

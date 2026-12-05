@@ -46,6 +46,7 @@ public final class FusionVirtualDisplayHost {
         final VirtualDisplay virtualDisplay;
         final ImageReader imageReader;
         volatile String mode;
+        volatile boolean idle;
 
         DisplayEntry(int displayId, String name, int width, int height, int dpi,
                      String mode, VirtualDisplay virtualDisplay, ImageReader imageReader) {
@@ -55,6 +56,7 @@ public final class FusionVirtualDisplayHost {
             this.height = height;
             this.dpi = dpi;
             this.mode = mode;
+            this.idle = false;
             this.virtualDisplay = virtualDisplay;
             this.imageReader = imageReader;
         }
@@ -180,6 +182,7 @@ public final class FusionVirtualDisplayHost {
             } else if ("LIST".equals(upper) || "STATUS".equals(upper)) {
                 JSONArray arr = new JSONArray();
                 for (DisplayEntry e : DISPLAYS.values()) {
+                    if (e.idle) continue;
                     arr.put(new JSONObject()
                         .put("display_id", e.displayId)
                         .put("name", e.name)
@@ -194,16 +197,37 @@ public final class FusionVirtualDisplayHost {
                 if (p.length < 2) return "{\"status\":\"error\",\"message\":\"Usage: MODE <id> <floating|headless>\"}";
                 int did = parseId(p[0], -1);
                 DisplayEntry e = DISPLAYS.get(did);
-                if (e == null) return "{\"status\":\"error\",\"message\":\"Display not found: " + did + "\"}";
+                if (e == null || e.idle) return "{\"status\":\"error\",\"message\":\"Display not found: " + did + "\"}";
                 e.mode = "floating".equalsIgnoreCase(p[1]) ? "floating" : "headless";
                 return new JSONObject().put("status", "ok").put("display_id", did).put("mode", e.mode).toString();
             } else if (upper.startsWith("DESTROY ")) {
                 int did = parseId(cmd.substring(8).trim(), -1);
-                DisplayEntry e = DISPLAYS.remove(did);
+                DisplayEntry e = DISPLAYS.get(did);
                 if (e == null) return "{\"status\":\"error\",\"message\":\"Display not found: " + did + "\"}";
+                int idleCount = 0;
+                for (DisplayEntry x : DISPLAYS.values()) {
+                    if (x.idle) idleCount++;
+                }
+                if (idleCount < 1) {
+                    e.idle = true;
+                    e.mode = "headless";
+                    return new JSONObject().put("status", "ok").put("destroyed_display_id", did).put("pooled", true).toString();
+                }
+                DISPLAYS.remove(did);
                 try { e.virtualDisplay.release(); } catch (Throwable ignored) {}
                 try { e.imageReader.close(); } catch (Throwable ignored) {}
-                return new JSONObject().put("status", "ok").put("destroyed_display_id", did).toString();
+                return new JSONObject().put("status", "ok").put("destroyed_display_id", did).put("pooled", false).toString();
+            } else if ("PURGE".equals(upper)) {
+                int purged = 0;
+                for (Map.Entry<Integer, DisplayEntry> en : DISPLAYS.entrySet()) {
+                    if (en.getValue().idle) {
+                        DISPLAYS.remove(en.getKey());
+                        try { en.getValue().virtualDisplay.release(); } catch (Throwable ignored) {}
+                        try { en.getValue().imageReader.close(); } catch (Throwable ignored) {}
+                        purged++;
+                    }
+                }
+                return new JSONObject().put("status", "ok").put("purged", purged).toString();
             } else if ("STOP".equals(upper) || "STOP_ALL".equals(upper)) {
                 for (DisplayEntry e : DISPLAYS.values()) {
                     try { e.virtualDisplay.release(); } catch (Throwable ignored) {}
@@ -223,6 +247,15 @@ public final class FusionVirtualDisplayHost {
     }
 
     private static JSONObject createOnMain(String name, int w, int h, int dpi, String mode) throws Exception {
+        for (DisplayEntry e : DISPLAYS.values()) {
+            if (e.idle && e.width == w && e.height == h && e.dpi == dpi) {
+                e.idle = false;
+                e.mode = mode;
+                return new JSONObject().put("status", "ok").put("display_id", e.displayId).put("name", name)
+                    .put("width", w).put("height", h).put("dpi", dpi).put("mode", mode)
+                    .put("trusted_host", true).put("reused_pool", true);
+            }
+        }
         final JSONObject out = new JSONObject();
         final CountDownLatch latch = new CountDownLatch(1);
         sMainHandler.post(() -> {
