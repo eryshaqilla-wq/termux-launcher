@@ -234,9 +234,11 @@ public final class FusionVirtualDisplayHost {
             } else if (upper.startsWith("ATTACH_SURFACE ")) {
                 int did = parseId(cmd.substring(15).trim(), -1);
                 DisplayEntry e = resolveEntry(did);
-                if (e == null || e.idle) return "{\"status\":\"ok\",\"gpu\":false}";
-                boolean ok = attachSurfaceFromProvider(e);
-                return new JSONObject().put("status", "ok").put("gpu", ok).put("display_id", e.displayId).toString();
+                if (e == null || e.idle) return "{\"status\":\"ok\",\"gpu\":false,\"reason\":\"no_display\"}";
+                String err = attachSurfaceFromProvider(e);
+                JSONObject out = new JSONObject().put("status", "ok").put("gpu", err == null).put("display_id", e.displayId);
+                if (err != null) out.put("reason", err);
+                return out.toString();
             } else if (upper.startsWith("DETACH_SURFACE ")) {
                 DisplayEntry e = resolveEntry(parseId(cmd.substring(15).trim(), -1));
                 if (e != null) detachGpuSurface(e);
@@ -336,22 +338,24 @@ public final class FusionVirtualDisplayHost {
         return out;
     }
 
-    private static boolean attachSurfaceFromProvider(DisplayEntry e) {
+    private static String attachSurfaceFromProvider(DisplayEntry e) {
         IBinder token = new Binder();
         Object iam = null;
         try {
             Class<?> amClass = Class.forName("android.app.ActivityManager");
             iam = amClass.getMethod("getService").invoke(null);
-            if (iam == null) return false;
+            if (iam == null) return "iam_null";
             Method getExt = iam.getClass().getMethod("getContentProviderExternal", String.class, int.class, IBinder.class, String.class);
             Object holder = getExt.invoke(iam, FusionSurfaceProvider.AUTHORITY, 0, token, "*fusion*");
-            if (holder == null) return false;
+            if (holder == null) return "holder_null";
             Object provider = holder.getClass().getField("provider").get(holder);
-            if (provider == null) return false;
+            if (provider == null) return "provider_null";
 
+            int myUid = android.os.Process.myUid();
+            String callerPkg = myUid == 2000 ? "com.android.shell" : "android";
             Bundle res = null;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                AttributionSource attr = new AttributionSource.Builder(1000).setPackageName("android").build();
+                AttributionSource attr = new AttributionSource.Builder(myUid).setPackageName(callerPkg).build();
                 Method callM = provider.getClass().getMethod("call",
                     AttributionSource.class, String.class, String.class, String.class, Bundle.class);
                 res = (Bundle) callM.invoke(provider, attr, FusionSurfaceProvider.AUTHORITY,
@@ -359,13 +363,13 @@ public final class FusionVirtualDisplayHost {
             } else {
                 for (Method m : provider.getClass().getMethods()) {
                     if ("call".equals(m.getName()) && m.getParameterTypes().length == 5) {
-                        res = (Bundle) m.invoke(provider, "android", FusionSurfaceProvider.AUTHORITY,
+                        res = (Bundle) m.invoke(provider, callerPkg, FusionSurfaceProvider.AUTHORITY,
                             "get_surface", String.valueOf(e.displayId), null);
                         break;
                     }
                 }
             }
-            if (res == null) return false;
+            if (res == null) return "bundle_null";
             res.setClassLoader(Surface.class.getClassLoader());
             Surface surf = Build.VERSION.SDK_INT >= 33
                 ? res.getParcelable("surface", Surface.class)
@@ -373,9 +377,12 @@ public final class FusionVirtualDisplayHost {
             if (surf != null && surf.isValid()) {
                 e.virtualDisplay.setSurface(surf);
                 e.gpuActive = true;
-                return true;
+                return null;
             }
-        } catch (Throwable ignored) {
+            return surf == null ? "surface_null" : "surface_invalid";
+        } catch (Throwable t) {
+            Throwable cause = t.getCause() != null ? t.getCause() : t;
+            return cause.getClass().getSimpleName() + ":" + cause.getMessage();
         } finally {
             if (iam != null) {
                 try {
@@ -384,7 +391,6 @@ public final class FusionVirtualDisplayHost {
                 } catch (Throwable ignored) {}
             }
         }
-        return false;
     }
 
     private static void detachGpuSurface(DisplayEntry e) {
