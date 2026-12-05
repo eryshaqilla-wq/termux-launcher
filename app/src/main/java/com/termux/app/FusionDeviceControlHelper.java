@@ -277,6 +277,43 @@ public final class FusionDeviceControlHelper {
         try { return new JSONObject(resp); } catch (Throwable t) { return err(resp); }
     }
 
+    private static android.widget.ImageView makeFloatingIconBtn(Context ctx, String kind, int color) {
+        android.widget.ImageView iv = new android.widget.ImageView(ctx);
+        final float strokePx = Math.max(2f, dp(ctx, 2));
+        final float rPx = dp(ctx, 5);
+        iv.setImageDrawable(new android.graphics.drawable.Drawable() {
+            final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            {
+                p.setColor(color);
+                p.setStyle(android.graphics.Paint.Style.STROKE);
+                p.setStrokeWidth(strokePx);
+                p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            }
+            @Override
+            public void draw(@NonNull android.graphics.Canvas c) {
+                android.graphics.Rect b = getBounds();
+                float cx = b.exactCenterX();
+                float cy = b.exactCenterY();
+                if ("back".equals(kind)) {
+                    c.drawLine(cx + rPx * 0.45f, cy - rPx, cx - rPx * 0.55f, cy, p);
+                    c.drawLine(cx - rPx * 0.55f, cy, cx + rPx * 0.45f, cy + rPx, p);
+                } else if ("min".equals(kind)) {
+                    c.drawLine(cx - rPx, cy, cx + rPx, cy, p);
+                } else if ("resize".equals(kind)) {
+                    c.drawRect(cx - rPx, cy - rPx, cx + rPx, cy + rPx, p);
+                } else if ("close".equals(kind)) {
+                    c.drawLine(cx - rPx, cy - rPx, cx + rPx, cy + rPx, p);
+                    c.drawLine(cx + rPx, cy - rPx, cx - rPx, cy + rPx, p);
+                }
+            }
+            @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }
+            @Override public void setColorFilter(android.graphics.ColorFilter cf) { p.setColorFilter(cf); }
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        });
+        return iv;
+    }
+
     private static int dp(Context ctx, int v) {
         return Math.round(v * ctx.getResources().getDisplayMetrics().density);
     }
@@ -288,11 +325,13 @@ public final class FusionDeviceControlHelper {
             try {
                 android.view.WindowManager wm = (android.view.WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
                 if (wm == null) return;
-                final boolean[] expanded = {false};
-                final int compactW = dp(ctx, 170);
-                final int compactH = dp(ctx, 302) + dp(ctx, 30);
-                final int mediumW = dp(ctx, 250);
-                final int mediumH = dp(ctx, 444) + dp(ctx, 30);
+                final int[] sizeStep = {0};
+                final int[] presetW = {dp(ctx, 145), dp(ctx, 205), dp(ctx, 275)};
+                final int[] presetH = {
+                    dp(ctx, 258) + dp(ctx, 32),
+                    dp(ctx, 364) + dp(ctx, 32),
+                    dp(ctx, 489) + dp(ctx, 32)
+                };
 
                 android.widget.LinearLayout root = new android.widget.LinearLayout(ctx);
                 root.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -309,45 +348,30 @@ public final class FusionDeviceControlHelper {
                 topBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 topBar.setBackgroundColor(android.graphics.Color.parseColor("#CC0B0F19"));
                 android.widget.LinearLayout.LayoutParams tbLp = new android.widget.LinearLayout.LayoutParams(
-                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 30));
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 32));
 
                 android.widget.TextView dragTitle = new android.widget.TextView(ctx);
-                dragTitle.setText("VD #" + displayId);
+                dragTitle.setText("VD#" + displayId);
                 dragTitle.setTextColor(android.graphics.Color.parseColor("#9CA3AF"));
-                dragTitle.setTextSize(11f);
-                dragTitle.setPadding(dp(ctx, 10), 0, 0, 0);
+                dragTitle.setTextSize(10f);
+                dragTitle.setPadding(dp(ctx, 8), 0, 0, 0);
                 dragTitle.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 topBar.addView(dragTitle, new android.widget.LinearLayout.LayoutParams(
                     0, android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 1f));
 
-                int btnSize = dp(ctx, 30);
-                android.widget.TextView backBtn = new android.widget.TextView(ctx);
-                backBtn.setText("◁");
-                backBtn.setTextColor(android.graphics.Color.WHITE);
-                backBtn.setTextSize(12f);
-                backBtn.setGravity(android.view.Gravity.CENTER);
-                topBar.addView(backBtn, new android.widget.LinearLayout.LayoutParams(btnSize, btnSize));
+                int btnW = dp(ctx, 26);
+                int btnH = dp(ctx, 32);
+                android.widget.ImageView backBtn = makeFloatingIconBtn(ctx, "back", android.graphics.Color.parseColor("#E5E7EB"));
+                topBar.addView(backBtn, new android.widget.LinearLayout.LayoutParams(btnW, btnH));
 
-                android.widget.TextView minBtn = new android.widget.TextView(ctx);
-                minBtn.setText("—");
-                minBtn.setTextColor(android.graphics.Color.WHITE);
-                minBtn.setTextSize(13f);
-                minBtn.setGravity(android.view.Gravity.CENTER);
-                topBar.addView(minBtn, new android.widget.LinearLayout.LayoutParams(btnSize, btnSize));
+                android.widget.ImageView minBtn = makeFloatingIconBtn(ctx, "min", android.graphics.Color.parseColor("#E5E7EB"));
+                topBar.addView(minBtn, new android.widget.LinearLayout.LayoutParams(btnW, btnH));
 
-                android.widget.TextView resizeBtn = new android.widget.TextView(ctx);
-                resizeBtn.setText("⤢");
-                resizeBtn.setTextColor(android.graphics.Color.WHITE);
-                resizeBtn.setTextSize(13f);
-                resizeBtn.setGravity(android.view.Gravity.CENTER);
-                topBar.addView(resizeBtn, new android.widget.LinearLayout.LayoutParams(btnSize, btnSize));
+                android.widget.ImageView resizeBtn = makeFloatingIconBtn(ctx, "resize", android.graphics.Color.parseColor("#E5E7EB"));
+                topBar.addView(resizeBtn, new android.widget.LinearLayout.LayoutParams(btnW, btnH));
 
-                android.widget.TextView closeBtn = new android.widget.TextView(ctx);
-                closeBtn.setText("×");
-                closeBtn.setTextColor(android.graphics.Color.parseColor("#FCA5A5"));
-                closeBtn.setTextSize(16f);
-                closeBtn.setGravity(android.view.Gravity.CENTER);
-                topBar.addView(closeBtn, new android.widget.LinearLayout.LayoutParams(btnSize, btnSize));
+                android.widget.ImageView closeBtn = makeFloatingIconBtn(ctx, "close", android.graphics.Color.parseColor("#FCA5A5"));
+                topBar.addView(closeBtn, new android.widget.LinearLayout.LayoutParams(dp(ctx, 30), btnH));
 
                 root.addView(topBar, tbLp);
 
@@ -360,7 +384,7 @@ public final class FusionDeviceControlHelper {
                     ? android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                     : android.view.WindowManager.LayoutParams.TYPE_PHONE;
                 android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
-                    compactW, compactH, type,
+                    presetW[0], presetH[0], type,
                     android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     android.graphics.PixelFormat.TRANSLUCENT);
@@ -424,9 +448,9 @@ public final class FusionDeviceControlHelper {
                 minBtn.setOnClickListener(v -> new Thread(() -> setVirtualDisplayMode(ctx, "headless", priv)).start());
 
                 resizeBtn.setOnClickListener(v -> {
-                    expanded[0] = !expanded[0];
-                    lp.width = expanded[0] ? mediumW : compactW;
-                    lp.height = expanded[0] ? mediumH : compactH;
+                    sizeStep[0] = (sizeStep[0] + 1) % 3;
+                    lp.width = presetW[sizeStep[0]];
+                    lp.height = presetH[sizeStep[0]];
                     try { wm.updateViewLayout(root, lp); } catch (Throwable ignored) {}
                 });
 
