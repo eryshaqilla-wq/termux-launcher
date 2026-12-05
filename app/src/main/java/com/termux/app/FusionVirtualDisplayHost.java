@@ -216,21 +216,19 @@ public final class FusionVirtualDisplayHost {
                 DisplayEntry e = resolveEntry(did);
                 if (e == null) return "{\"status\":\"error\",\"message\":\"Display not found: " + did + "\"}";
                 int realId = e.displayId;
-                int idleCount = 0;
-                for (DisplayEntry x : DISPLAYS.values()) {
-                    if (x.idle) idleCount++;
-                }
-                if (idleCount < 1) {
-                    detachGpuSurface(e);
-                    e.idle = true;
-                    e.mode = "headless";
-                    return new JSONObject().put("status", "ok").put("destroyed_display_id", realId).put("slot_id", e.slotId).put("pooled", true).toString();
-                }
                 DISPLAYS.remove(realId);
                 detachGpuSurface(e);
                 try { e.virtualDisplay.release(); } catch (Throwable ignored) {}
                 try { e.imageReader.close(); } catch (Throwable ignored) {}
-                return new JSONObject().put("status", "ok").put("destroyed_display_id", realId).put("slot_id", e.slotId).put("pooled", false).toString();
+                boolean noMoreDisplays = DISPLAYS.isEmpty();
+                if (noMoreDisplays) {
+                    new Thread(() -> {
+                        try { Thread.sleep(80); } catch (InterruptedException ignored) {}
+                        System.exit(0);
+                    }).start();
+                }
+                return new JSONObject().put("status", "ok").put("destroyed_display_id", realId)
+                    .put("slot_id", e.slotId).put("pooled", false).put("host_stopped", noMoreDisplays).toString();
             } else if (upper.startsWith("ATTACH_SURFACE ")) {
                 int did = parseId(cmd.substring(15).trim(), -1);
                 DisplayEntry e = resolveEntry(did);
