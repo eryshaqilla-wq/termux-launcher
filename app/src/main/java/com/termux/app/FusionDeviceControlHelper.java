@@ -354,7 +354,11 @@ public final class FusionDeviceControlHelper {
         final int initX = dp(ctx, 16 + (offsetStep * 28));
         final int initY = dp(ctx, 64 + (offsetStep * 28));
         final int[] presetW = {dp(ctx, 145), dp(ctx, 205), dp(ctx, 275)};
-        final int[] presetScreenH = {dp(ctx, 258), dp(ctx, 364), dp(ctx, 489)};
+        final int[] presetScreenH = {
+            Math.round(presetW[0] * (float) h / Math.max(1, w)),
+            Math.round(presetW[1] * (float) h / Math.max(1, w)),
+            Math.round(presetW[2] * (float) h / Math.max(1, w))
+        };
 
         new Handler(android.os.Looper.getMainLooper()).post(() -> {
             try {
@@ -421,6 +425,7 @@ public final class FusionDeviceControlHelper {
                 root.addView(topBar, tbLp);
 
                 final android.view.SurfaceView sv = new android.view.SurfaceView(ctx);
+                sv.getHolder().setFixedSize(w, h);
                 root.addView(sv, new android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
