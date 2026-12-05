@@ -277,6 +277,10 @@ public final class FusionDeviceControlHelper {
         try { return new JSONObject(resp); } catch (Throwable t) { return err(resp); }
     }
 
+    private static int dp(Context ctx, int v) {
+        return Math.round(v * ctx.getResources().getDisplayMetrics().density);
+    }
+
     private static void showFloatingPreview(Context ctx, int w, int h, int displayId, PrivExecutor priv) {
         if (ctx == null) return;
         hideFloatingPreview(ctx);
@@ -284,50 +288,87 @@ public final class FusionDeviceControlHelper {
             try {
                 android.view.WindowManager wm = (android.view.WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
                 if (wm == null) return;
-                int pw = Math.max(260, w / 2);
-                int ph = Math.max(460, h / 2);
+                final boolean[] expanded = {false};
+                final int compactW = dp(ctx, 170);
+                final int compactH = dp(ctx, 302) + dp(ctx, 30);
+                final int mediumW = dp(ctx, 250);
+                final int mediumH = dp(ctx, 444) + dp(ctx, 30);
 
-                android.widget.FrameLayout root = new android.widget.FrameLayout(ctx);
-                android.graphics.drawable.GradientDrawable border = new android.graphics.drawable.GradientDrawable();
-                border.setColor(android.graphics.Color.BLACK);
-                border.setStroke(3, android.graphics.Color.parseColor("#38BDF8"));
-                root.setBackground(border);
+                android.widget.LinearLayout root = new android.widget.LinearLayout(ctx);
+                root.setOrientation(android.widget.LinearLayout.VERTICAL);
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setColor(android.graphics.Color.parseColor("#E6111827"));
+                bg.setCornerRadius(dp(ctx, 10));
+                bg.setStroke(dp(ctx, 1), android.graphics.Color.parseColor("#44FFFFFF"));
+                root.setBackground(bg);
+                root.setClipToOutline(true);
 
-                android.widget.ImageView iv = new android.widget.ImageView(ctx);
-                iv.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
-                android.widget.FrameLayout.LayoutParams ivLp = new android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT);
-                ivLp.setMargins(3, 3, 3, 3);
-                root.addView(iv, ivLp);
+                // Clean normal top bar (no blue overlay)
+                android.widget.LinearLayout topBar = new android.widget.LinearLayout(ctx);
+                topBar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+                topBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                topBar.setBackgroundColor(android.graphics.Color.parseColor("#CC0B0F19"));
+                android.widget.LinearLayout.LayoutParams tbLp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 30));
 
-                android.view.View dragBar = new android.view.View(ctx);
-                dragBar.setBackgroundColor(android.graphics.Color.parseColor("#4438BDF8"));
-                root.addView(dragBar, new android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT, 28, android.view.Gravity.TOP));
+                android.widget.TextView dragTitle = new android.widget.TextView(ctx);
+                dragTitle.setText("VD #" + displayId);
+                dragTitle.setTextColor(android.graphics.Color.parseColor("#9CA3AF"));
+                dragTitle.setTextSize(11f);
+                dragTitle.setPadding(dp(ctx, 10), 0, 0, 0);
+                dragTitle.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                topBar.addView(dragTitle, new android.widget.LinearLayout.LayoutParams(
+                    0, android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+
+                int btnSize = dp(ctx, 30);
+                android.widget.TextView backBtn = new android.widget.TextView(ctx);
+                backBtn.setText("◁");
+                backBtn.setTextColor(android.graphics.Color.WHITE);
+                backBtn.setTextSize(12f);
+                backBtn.setGravity(android.view.Gravity.CENTER);
+                topBar.addView(backBtn, new android.widget.LinearLayout.LayoutParams(btnSize, btnSize));
+
+                android.widget.TextView minBtn = new android.widget.TextView(ctx);
+                minBtn.setText("—");
+                minBtn.setTextColor(android.graphics.Color.WHITE);
+                minBtn.setTextSize(13f);
+                minBtn.setGravity(android.view.Gravity.CENTER);
+                topBar.addView(minBtn, new android.widget.LinearLayout.LayoutParams(btnSize, btnSize));
+
+                android.widget.TextView resizeBtn = new android.widget.TextView(ctx);
+                resizeBtn.setText("⤢");
+                resizeBtn.setTextColor(android.graphics.Color.WHITE);
+                resizeBtn.setTextSize(13f);
+                resizeBtn.setGravity(android.view.Gravity.CENTER);
+                topBar.addView(resizeBtn, new android.widget.LinearLayout.LayoutParams(btnSize, btnSize));
 
                 android.widget.TextView closeBtn = new android.widget.TextView(ctx);
                 closeBtn.setText("×");
-                closeBtn.setTextColor(android.graphics.Color.WHITE);
-                closeBtn.setTextSize(13f);
+                closeBtn.setTextColor(android.graphics.Color.parseColor("#FCA5A5"));
+                closeBtn.setTextSize(16f);
                 closeBtn.setGravity(android.view.Gravity.CENTER);
-                closeBtn.setBackgroundColor(android.graphics.Color.parseColor("#BBEF4444"));
-                root.addView(closeBtn, new android.widget.FrameLayout.LayoutParams(
-                    36, 28, android.view.Gravity.TOP | android.view.Gravity.END));
+                topBar.addView(closeBtn, new android.widget.LinearLayout.LayoutParams(btnSize, btnSize));
+
+                root.addView(topBar, tbLp);
+
+                android.widget.ImageView iv = new android.widget.ImageView(ctx);
+                iv.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+                root.addView(iv, new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
                 int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                     : android.view.WindowManager.LayoutParams.TYPE_PHONE;
                 android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
-                    pw, ph, type,
+                    compactW, compactH, type,
                     android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     android.graphics.PixelFormat.TRANSLUCENT);
                 lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
-                lp.x = 40;
-                lp.y = 140;
+                lp.x = dp(ctx, 16);
+                lp.y = dp(ctx, 64);
 
-                dragBar.setOnTouchListener(new android.view.View.OnTouchListener() {
+                dragTitle.setOnTouchListener(new android.view.View.OnTouchListener() {
                     int ix, iy; float dx, dy;
                     @Override
                     public boolean onTouch(android.view.View v, android.view.MotionEvent e) {
@@ -344,16 +385,52 @@ public final class FusionDeviceControlHelper {
                     }
                 });
 
-                iv.setOnTouchListener((v, e) -> {
-                    if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP && priv != null) {
-                        int tx = Math.max(0, Math.min(w - 1, (int) (e.getX() * w / Math.max(1, v.getWidth()))));
-                        int ty = Math.max(0, Math.min(h - 1, (int) (e.getY() * h / Math.max(1, v.getHeight()))));
-                        new Thread(() -> priv.execFast("input -d " + displayId + " tap " + tx + " " + ty)).start();
+                iv.setOnTouchListener(new android.view.View.OnTouchListener() {
+                    float downX, downY;
+                    @Override
+                    public boolean onTouch(android.view.View v, android.view.MotionEvent e) {
+                        if (priv == null) return true;
+                        int vw = Math.max(1, v.getWidth());
+                        int vh = Math.max(1, v.getHeight());
+                        switch (e.getActionMasked()) {
+                            case android.view.MotionEvent.ACTION_DOWN:
+                                downX = e.getX();
+                                downY = e.getY();
+                                return true;
+                            case android.view.MotionEvent.ACTION_UP:
+                                float upX = e.getX(), upY = e.getY();
+                                int x1 = Math.max(0, Math.min(w - 1, (int) (downX * w / vw)));
+                                int y1 = Math.max(0, Math.min(h - 1, (int) (downY * h / vh)));
+                                int x2 = Math.max(0, Math.min(w - 1, (int) (upX * w / vw)));
+                                int y2 = Math.max(0, Math.min(h - 1, (int) (upY * h / vh)));
+                                double dist = Math.hypot(upX - downX, upY - downY);
+                                new Thread(() -> {
+                                    if (dist >= 18.0) {
+                                        priv.execFast("input -d " + displayId + " swipe " + x1 + " " + y1 + " " + x2 + " " + y2 + " 220");
+                                    } else {
+                                        priv.execFast("input -d " + displayId + " tap " + x2 + " " + y2);
+                                    }
+                                }).start();
+                                return true;
+                        }
+                        return true;
                     }
-                    return true;
                 });
 
-                closeBtn.setOnClickListener(v -> hideFloatingPreview(ctx));
+                backBtn.setOnClickListener(v -> {
+                    if (priv != null) new Thread(() -> priv.execFast("input -d " + displayId + " keyevent 4")).start();
+                });
+
+                minBtn.setOnClickListener(v -> new Thread(() -> setVirtualDisplayMode(ctx, "headless", priv)).start());
+
+                resizeBtn.setOnClickListener(v -> {
+                    expanded[0] = !expanded[0];
+                    lp.width = expanded[0] ? mediumW : compactW;
+                    lp.height = expanded[0] ? mediumH : compactH;
+                    try { wm.updateViewLayout(root, lp); } catch (Throwable ignored) {}
+                });
+
+                closeBtn.setOnClickListener(v -> new Thread(() -> destroyVirtualDisplay(ctx, displayId, priv)).start());
 
                 wm.addView(root, lp);
                 sFloatingView = root;
@@ -402,6 +479,22 @@ public final class FusionDeviceControlHelper {
                     if (wm != null) wm.removeViewImmediate(v);
                 } catch (Throwable ignored) {}
             });
+        }
+    }
+
+    private static byte[] fetchHostBinary(String cmd) {
+        try (java.net.Socket s = new java.net.Socket("127.0.0.1", FusionVirtualDisplayHost.PORT)) {
+            s.setSoTimeout(4000);
+            s.getOutputStream().write((cmd + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            s.getOutputStream().flush();
+            java.io.DataInputStream dis = new java.io.DataInputStream(s.getInputStream());
+            int len = dis.readInt();
+            if (len <= 0 || len > 16_000_000) return null;
+            byte[] buf = new byte[len];
+            dis.readFully(buf);
+            return buf;
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
@@ -503,11 +596,21 @@ public final class FusionDeviceControlHelper {
 
         VirtualDisplayHolder h = VIRTUAL_DISPLAYS.get(displayId);
         if (h == null) {
-            String hostSnap = sendHostControl("SNAP " + target);
-            if (hostSnap != null) {
-                try { return new JSONObject(hostSnap); } catch (Throwable ignored) {}
+            byte[] png = fetchHostBinary("SNAP_BYTES");
+            if (png != null && png.length > 0) {
+                try {
+                    File f = new File(target);
+                    if (f.getParentFile() != null) f.getParentFile().mkdirs();
+                    try (FileOutputStream fos = new FileOutputStream(f)) {
+                        fos.write(png);
+                    }
+                    return new JSONObject().put("status", "ok").put("display_id", displayId)
+                        .put("path", target).put("bytes", png.length);
+                } catch (Throwable t) {
+                    return err(t.getMessage());
+                }
             }
-            return err("VirtualDisplay not found: " + displayId);
+            return err("VirtualDisplay not found or no frame ready: " + displayId);
         }
 
         Image img = null;
@@ -1104,7 +1207,7 @@ public final class FusionDeviceControlHelper {
         try {
             if (ctx == null) return err("No context");
             int uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid;
-            String cleanUrl = proxyUrl.trim();
+            String cleanUrl = resolveProxyHostname(proxyUrl.trim());
             JSONObject r = priv.execFast(
                 "BIN=/data/local/tmp/termux-tproxy-relay; " +
                 "[ -x \"$BIN\" ] || BIN=/data/local/nhsystem/kalifs/usr/local/bin/termux-tproxy-relay; " +
@@ -1132,6 +1235,29 @@ public final class FusionDeviceControlHelper {
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
+
+    private static String resolveProxyHostname(String url) {
+        try {
+            int schemeIdx = url.indexOf("://");
+            if (schemeIdx < 0) return url;
+            String prefix = url.substring(0, schemeIdx + 3);
+            String rest = url.substring(schemeIdx + 3);
+            int atIdx = rest.lastIndexOf('@');
+            String auth = atIdx >= 0 ? rest.substring(0, atIdx + 1) : "";
+            String hostPort = atIdx >= 0 ? rest.substring(atIdx + 1) : rest;
+            int slashIdx = hostPort.indexOf('/');
+            if (slashIdx >= 0) hostPort = hostPort.substring(0, slashIdx);
+            int colonIdx = hostPort.lastIndexOf(':');
+            if (colonIdx <= 0) return url;
+            String host = hostPort.substring(0, colonIdx);
+            String port = hostPort.substring(colonIdx);
+            if (!host.matches("^\\d+\\.\\d+\\.\\d+\\.\\d+$")) {
+                String ip = java.net.InetAddress.getByName(host).getHostAddress();
+                if (ip != null && !ip.isEmpty()) return prefix + auth + ip + port;
+            }
+        } catch (Throwable ignored) {}
+        return url;
+    }
 
     private static boolean isValidPkg(String pkg) {
         return pkg != null && PKG_PATTERN.matcher(pkg.trim()).matches();

@@ -105,6 +105,12 @@ public final class FusionVirtualDisplayHost {
                             dos.writeInt(jpeg != null ? jpeg.length : 0);
                             if (jpeg != null && jpeg.length > 0) dos.write(jpeg);
                             dos.flush();
+                        } else if ("SNAP_BYTES".equalsIgnoreCase(cmd)) {
+                            byte[] png = captureFrameBytes(Bitmap.CompressFormat.PNG, 95, 1);
+                            DataOutputStream dos = new DataOutputStream(out);
+                            dos.writeInt(png != null ? png.length : 0);
+                            if (png != null && png.length > 0) dos.write(png);
+                            dos.flush();
                         } else {
                             String resp = handleCommand(cmd);
                             out.write((resp + "\n").getBytes(StandardCharsets.UTF_8));
