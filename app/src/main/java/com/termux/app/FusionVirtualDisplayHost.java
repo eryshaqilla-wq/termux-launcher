@@ -7,8 +7,14 @@ import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
 import android.media.ImageReader;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.WindowManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -48,6 +54,9 @@ public final class FusionVirtualDisplayHost {
         volatile String mode;
         volatile boolean idle;
         volatile int slotId;
+        volatile SurfaceView gpuView;
+        volatile WindowManager.LayoutParams gpuLp;
+        volatile boolean gpuActive;
 
         DisplayEntry(int displayId, int slotId, String name, int width, int height, int dpi,
                      String mode, VirtualDisplay virtualDisplay, ImageReader imageReader) {
@@ -65,20 +74,23 @@ public final class FusionVirtualDisplayHost {
     }
 
     private static final Map<Integer, DisplayEntry> DISPLAYS = new ConcurrentHashMap<>();
+    private static volatile Context sSysCtx;
     private static volatile DisplayManager sDisplayManager;
+    private static volatile WindowManager sWindowManager;
     private static volatile Handler sMainHandler;
 
     public static void main(String[] args) {
         try {
             Looper.prepareMainLooper();
             sMainHandler = new Handler(Looper.myLooper());
-            Context sysCtx = obtainSystemContext();
-            if (sysCtx == null) {
+            sSysCtx = obtainSystemContext();
+            if (sSysCtx == null) {
                 System.err.println("ERROR: Failed to obtain system context");
                 System.exit(1);
                 return;
             }
-            sDisplayManager = (DisplayManager) sysCtx.getSystemService(Context.DISPLAY_SERVICE);
+            sDisplayManager = (DisplayManager) sSysCtx.getSystemService(Context.DISPLAY_SERVICE);
+            sWindowManager = (WindowManager) sSysCtx.getSystemService(Context.WINDOW_SERVICE);
             startControlServer();
             Looper.loop();
         } catch (Throwable t) {
@@ -213,14 +225,36 @@ public final class FusionVirtualDisplayHost {
                     if (x.idle) idleCount++;
                 }
                 if (idleCount < 1) {
+                    hideGpuOnMain(e);
                     e.idle = true;
                     e.mode = "headless";
                     return new JSONObject().put("status", "ok").put("destroyed_display_id", realId).put("slot_id", e.slotId).put("pooled", true).toString();
                 }
                 DISPLAYS.remove(realId);
+                hideGpuOnMain(e);
                 try { e.virtualDisplay.release(); } catch (Throwable ignored) {}
                 try { e.imageReader.close(); } catch (Throwable ignored) {}
                 return new JSONObject().put("status", "ok").put("destroyed_display_id", realId).put("slot_id", e.slotId).put("pooled", false).toString();
+            } else if (upper.startsWith("GPU_SHOW ")) {
+                String[] p = cmd.substring(9).trim().split("\\s+");
+                if (p.length < 5) return "{\"status\":\"ok\",\"gpu\":false}";
+                DisplayEntry e = resolveEntry(parseId(p[0], -1));
+                if (e == null || e.idle) return "{\"status\":\"ok\",\"gpu\":false}";
+                boolean ok = showGpuOnMain(e, parseId(p[1], 48), parseId(p[2], 220), parseId(p[3], 435), parseId(p[4], 774));
+                return new JSONObject().put("status", "ok").put("gpu", ok).put("display_id", e.displayId).toString();
+            } else if (upper.startsWith("GPU_MOVE ")) {
+                String[] p = cmd.substring(9).trim().split("\\s+");
+                if (p.length >= 5) {
+                    DisplayEntry e = resolveEntry(parseId(p[0], -1));
+                    if (e != null && e.gpuActive) {
+                        moveGpuOnMain(e, parseId(p[1], 48), parseId(p[2], 220), parseId(p[3], 435), parseId(p[4], 774));
+                    }
+                }
+                return "{\"status\":\"ok\"}";
+            } else if (upper.startsWith("GPU_HIDE ")) {
+                DisplayEntry e = resolveEntry(parseId(cmd.substring(9).trim(), -1));
+                if (e != null) hideGpuOnMain(e);
+                return "{\"status\":\"ok\"}";
             } else if ("PURGE".equals(upper)) {
                 int purged = 0;
                 for (Map.Entry<Integer, DisplayEntry> en : DISPLAYS.entrySet()) {
@@ -314,6 +348,100 @@ public final class FusionVirtualDisplayHost {
             return new JSONObject().put("status", "error").put("message", "Timeout creating VirtualDisplay");
         }
         return out;
+    }
+
+    private static boolean showGpuOnMain(DisplayEntry e, int x, int y, int pw, int ph) {
+        if (sWindowManager == null || sSysCtx == null) return false;
+        hideGpuOnMain(e);
+        final boolean[] ok = {false};
+        final CountDownLatch latch = new CountDownLatch(1);
+        sMainHandler.post(() -> {
+            try {
+                SurfaceView sv = new SurfaceView(sSysCtx);
+                int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_PHONE;
+                WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    pw, ph, type,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT);
+                lp.gravity = Gravity.TOP | Gravity.START;
+                lp.windowAnimations = 0;
+                lp.x = x;
+                lp.y = y;
+
+                sv.getHolder().addCallback(new SurfaceHolder.Callback() {
+                    @Override public void surfaceCreated(SurfaceHolder holder) {
+                        try { e.virtualDisplay.setSurface(holder.getSurface()); } catch (Throwable ignored) {}
+                    }
+                    @Override public void surfaceChanged(SurfaceHolder holder, int f, int w, int h) {}
+                    @Override public void surfaceDestroyed(SurfaceHolder holder) {
+                        try { e.virtualDisplay.setSurface(e.imageReader.getSurface()); } catch (Throwable ignored) {}
+                    }
+                });
+
+                sv.setOnTouchListener(new android.view.View.OnTouchListener() {
+                    float downX, downY;
+                    @Override
+                    public boolean onTouch(android.view.View v, MotionEvent ev) {
+                        int vw = Math.max(1, v.getWidth()), vh = Math.max(1, v.getHeight());
+                        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                            downX = ev.getX(); downY = ev.getY();
+                        } else if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                            float upX = ev.getX(), upY = ev.getY();
+                            int x1 = Math.max(0, Math.min(e.width - 1, (int) (downX * e.width / vw)));
+                            int y1 = Math.max(0, Math.min(e.height - 1, (int) (downY * e.height / vh)));
+                            int x2 = Math.max(0, Math.min(e.width - 1, (int) (upX * e.width / vw)));
+                            int y2 = Math.max(0, Math.min(e.height - 1, (int) (upY * e.height / vh)));
+                            double dist = Math.hypot(upX - downX, upY - downY);
+                            new Thread(() -> {
+                                try {
+                                    String cmd = dist >= 18.0
+                                        ? ("input -d " + e.displayId + " swipe " + x1 + " " + y1 + " " + x2 + " " + y2 + " 220")
+                                        : ("input -d " + e.displayId + " tap " + x2 + " " + y2);
+                                    Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd}).waitFor();
+                                } catch (Throwable ignored) {}
+                            }).start();
+                        }
+                        return true;
+                    }
+                });
+
+                sWindowManager.addView(sv, lp);
+                e.gpuView = sv;
+                e.gpuLp = lp;
+                e.gpuActive = true;
+                ok[0] = true;
+            } catch (Throwable ignored) {
+                e.gpuActive = false;
+            } finally {
+                latch.countDown();
+            }
+        });
+        try { latch.await(3, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        return ok[0];
+    }
+
+    private static void moveGpuOnMain(DisplayEntry e, int x, int y, int pw, int ph) {
+        sMainHandler.post(() -> {
+            try {
+                if (e.gpuView != null && e.gpuLp != null && sWindowManager != null) {
+                    e.gpuLp.x = x; e.gpuLp.y = y; e.gpuLp.width = pw; e.gpuLp.height = ph;
+                    sWindowManager.updateViewLayout(e.gpuView, e.gpuLp);
+                }
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    private static void hideGpuOnMain(DisplayEntry e) {
+        if (!e.gpuActive && e.gpuView == null) return;
+        e.gpuActive = false;
+        sMainHandler.post(() -> {
+            try { if (e.virtualDisplay != null && e.imageReader != null) e.virtualDisplay.setSurface(e.imageReader.getSurface()); } catch (Throwable ignored) {}
+            try { if (e.gpuView != null && sWindowManager != null) sWindowManager.removeViewImmediate(e.gpuView); } catch (Throwable ignored) {}
+            e.gpuView = null;
+            e.gpuLp = null;
+        });
     }
 
     private static int parseId(String s, int def) {

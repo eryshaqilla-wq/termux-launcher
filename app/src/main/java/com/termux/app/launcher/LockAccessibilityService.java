@@ -116,6 +116,7 @@ public class LockAccessibilityService extends AccessibilityService {
                     }
                 }
             } catch (Throwable ignored) {}
+            if (tid != null && tid > 0) return null;
         }
         return service.getRootInActiveWindow();
     }
@@ -492,7 +493,7 @@ public class LockAccessibilityService extends AccessibilityService {
     public static boolean submitFocusedInput() {
         LockAccessibilityService service = sInstance;
         if (service == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false;
-        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        AccessibilityNodeInfo root = getTargetRoot(service);
         if (root == null) return false;
         AccessibilityNodeInfo target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (target == null || !target.isEditable()) {
