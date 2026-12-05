@@ -177,7 +177,7 @@ public final class FusionDeviceControlHelper {
 
     private static final class FloatingWindowHolder {
         final android.view.View view;
-        final Thread thread;
+        volatile Thread thread;
         volatile boolean running = true;
         FloatingWindowHolder(android.view.View view, Thread thread) {
             this.view = view;
