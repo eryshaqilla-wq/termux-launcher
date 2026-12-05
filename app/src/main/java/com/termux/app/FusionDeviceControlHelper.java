@@ -162,15 +162,22 @@ public final class FusionDeviceControlHelper {
     ));
 
     private static final Map<Integer, VirtualDisplayHolder> VIRTUAL_DISPLAYS = new ConcurrentHashMap<>();
+    private static final Map<Integer, FloatingWindowHolder> FLOATING_WINDOWS = new ConcurrentHashMap<>();
+    private static final Map<Integer, int[]> HOST_DISPLAY_DIMS = new ConcurrentHashMap<>();
     private static volatile boolean sStealthActive = false;
     private static volatile int sSavedBrightness = 128;
     private static volatile int sSavedBrightnessMode = 1;
-    private static volatile android.view.View sFloatingView = null;
-    private static volatile Thread sFloatingThread = null;
-    private static volatile boolean sFloatingRunning = false;
-    private static volatile int sActiveHostDisplayId = -1;
-    private static volatile int sActiveHostWidth = 720;
-    private static volatile int sActiveHostHeight = 1280;
+    private static volatile int sLastHostDisplayId = -1;
+
+    private static final class FloatingWindowHolder {
+        final android.view.View view;
+        final Thread thread;
+        volatile boolean running = true;
+        FloatingWindowHolder(android.view.View view, Thread thread) {
+            this.view = view;
+            this.thread = thread;
+        }
+    }
 
     private static final class VirtualDisplayHolder {
         final int displayId;
@@ -210,32 +217,30 @@ public final class FusionDeviceControlHelper {
             boolean wantFloating = "floating".equalsIgnoreCase(mode);
 
             if (isRootAvailable(priv)) {
-                hideFloatingPreview(ctx);
-                sendHostControl("STOP");
-                try { Thread.sleep(150L); } catch (InterruptedException ignored) {}
-                String modeFlag = wantFloating ? "--floating" : "--headless";
-                priv.execFast(
-                    "APK=$(pm path com.termux | head -n1 | cut -d: -f2); " +
-                    "touch /data/local/tmp/fusion_vdisplay.log && chmod 666 /data/local/tmp/fusion_vdisplay.log; " +
-                    "su 1000 sh -c \"CLASSPATH=\\\"$APK\\\" nohup app_process / com.termux.app.FusionVirtualDisplayHost " +
-                    modeFlag + " --width " + w + " --height " + h + " --dpi " + d +
-                    " </dev/null >/data/local/tmp/fusion_vdisplay.log 2>&1 &\""
-                );
-                for (int i = 0; i < 20; i++) {
-                    try { Thread.sleep(150L); } catch (InterruptedException ignored) {}
-                    String st = sendHostControl("STATUS");
-                    if (st != null && st.contains("\"display_id\":")) {
-                        JSONObject parsed = new JSONObject(st);
-                        int did = parsed.optInt("display_id", -1);
-                        if (did > 0) {
-                            sActiveHostDisplayId = did;
-                            sActiveHostWidth = w;
-                            sActiveHostHeight = h;
-                            if (wantFloating) showFloatingPreview(ctx, w, h, did, priv);
-                            parsed.put("name", safeName).put("dpi", d).put("trusted_host", true);
-                            return parsed;
-                        }
+                String ping = sendHostControl("PING");
+                if (ping == null) {
+                    priv.execFast(
+                        "APK=$(pm path com.termux | head -n1 | cut -d: -f2); " +
+                        "touch /data/local/tmp/fusion_vdisplay.log && chmod 666 /data/local/tmp/fusion_vdisplay.log; " +
+                        "su 1000 sh -c \"CLASSPATH=\\\"$APK\\\" nohup app_process / com.termux.app.FusionVirtualDisplayHost " +
+                        "</dev/null >/data/local/tmp/fusion_vdisplay.log 2>&1 &\""
+                    );
+                    for (int i = 0; i < 20; i++) {
+                        try { Thread.sleep(150L); } catch (InterruptedException ignored) {}
+                        if (sendHostControl("PING") != null) break;
                     }
+                }
+                String modeStr = wantFloating ? "floating" : "headless";
+                String createResp = sendHostControl("CREATE " + safeName + " " + w + " " + h + " " + d + " " + modeStr);
+                if (createResp != null) {
+                    JSONObject parsed = new JSONObject(createResp);
+                    int did = parsed.optInt("display_id", -1);
+                    if (did > 0) {
+                        sLastHostDisplayId = did;
+                        HOST_DISPLAY_DIMS.put(did, new int[]{w, h});
+                        if (wantFloating) showFloatingPreview(ctx, w, h, did, priv);
+                    }
+                    return parsed;
                 }
                 return err("Trusted VirtualDisplay host failed to start (check /data/local/tmp/fusion_vdisplay.log)");
             }
@@ -265,22 +270,27 @@ public final class FusionDeviceControlHelper {
         return res;
     }
 
-    public static JSONObject setVirtualDisplayMode(Context ctx, String mode, PrivExecutor priv) {
+    public static JSONObject setVirtualDisplayMode(Context ctx, int displayId, String mode, PrivExecutor priv) {
+        int did = displayId > 0 ? displayId : sLastHostDisplayId;
+        if (did <= 0) return err("No active VirtualDisplay");
         String m = "floating".equalsIgnoreCase(mode) ? "floating" : "headless";
-        String resp = sendHostControl("MODE " + m);
+        String resp = sendHostControl("MODE " + did + " " + m);
         if (resp == null) return err("Trusted VirtualDisplay host is not running");
         if ("floating".equals(m)) {
-            if (sActiveHostDisplayId > 0) showFloatingPreview(ctx, sActiveHostWidth, sActiveHostHeight, sActiveHostDisplayId, priv);
+            int[] dims = HOST_DISPLAY_DIMS.get(did);
+            int w = dims != null ? dims[0] : 720;
+            int h = dims != null ? dims[1] : 1280;
+            showFloatingPreview(ctx, w, h, did, priv);
         } else {
-            hideFloatingPreview(ctx);
+            hideFloatingPreview(ctx, did);
         }
         try { return new JSONObject(resp); } catch (Throwable t) { return err(resp); }
     }
 
     private static android.widget.ImageView makeFloatingIconBtn(Context ctx, String kind, int color) {
         android.widget.ImageView iv = new android.widget.ImageView(ctx);
-        final float strokePx = Math.max(2f, dp(ctx, 2));
-        final float rPx = dp(ctx, 5);
+        final float strokePx = Math.max(2f, ctx.getResources().getDisplayMetrics().density * 1.5f);
+        final float rPx = ctx.getResources().getDisplayMetrics().density * 3.5f;
         iv.setImageDrawable(new android.graphics.drawable.Drawable() {
             final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             {
@@ -295,7 +305,11 @@ public final class FusionDeviceControlHelper {
                 android.graphics.Rect b = getBounds();
                 float cx = b.exactCenterX();
                 float cy = b.exactCenterY();
-                if ("back".equals(kind)) {
+                if ("monitor".equals(kind)) {
+                    c.drawRect(cx - rPx * 1.15f, cy - rPx * 0.85f, cx + rPx * 1.15f, cy + rPx * 0.45f, p);
+                    c.drawLine(cx, cy + rPx * 0.45f, cx, cy + rPx * 0.9f, p);
+                    c.drawLine(cx - rPx * 0.6f, cy + rPx * 0.95f, cx + rPx * 0.6f, cy + rPx * 0.95f, p);
+                } else if ("back".equals(kind)) {
                     c.drawLine(cx + rPx * 0.45f, cy - rPx, cx - rPx * 0.55f, cy, p);
                     c.drawLine(cx - rPx * 0.55f, cy, cx + rPx * 0.45f, cy + rPx, p);
                 } else if ("min".equals(kind)) {
@@ -320,7 +334,8 @@ public final class FusionDeviceControlHelper {
 
     private static void showFloatingPreview(Context ctx, int w, int h, int displayId, PrivExecutor priv) {
         if (ctx == null) return;
-        hideFloatingPreview(ctx);
+        hideFloatingPreview(ctx, displayId);
+        final int offsetStep = FLOATING_WINDOWS.size();
         new Handler(android.os.Looper.getMainLooper()).post(() -> {
             try {
                 android.view.WindowManager wm = (android.view.WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
@@ -328,9 +343,9 @@ public final class FusionDeviceControlHelper {
                 final int[] sizeStep = {0};
                 final int[] presetW = {dp(ctx, 145), dp(ctx, 205), dp(ctx, 275)};
                 final int[] presetH = {
-                    dp(ctx, 258) + dp(ctx, 32),
-                    dp(ctx, 364) + dp(ctx, 32),
-                    dp(ctx, 489) + dp(ctx, 32)
+                    dp(ctx, 258) + dp(ctx, 26),
+                    dp(ctx, 364) + dp(ctx, 26),
+                    dp(ctx, 489) + dp(ctx, 26)
                 };
 
                 android.widget.LinearLayout root = new android.widget.LinearLayout(ctx);
@@ -348,19 +363,30 @@ public final class FusionDeviceControlHelper {
                 topBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 topBar.setBackgroundColor(android.graphics.Color.parseColor("#CC0B0F19"));
                 android.widget.LinearLayout.LayoutParams tbLp = new android.widget.LinearLayout.LayoutParams(
-                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 32));
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 26));
 
-                android.widget.TextView dragTitle = new android.widget.TextView(ctx);
-                dragTitle.setText("VD#" + displayId);
-                dragTitle.setTextColor(android.graphics.Color.parseColor("#9CA3AF"));
-                dragTitle.setTextSize(10f);
-                dragTitle.setPadding(dp(ctx, 8), 0, 0, 0);
-                dragTitle.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                topBar.addView(dragTitle, new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout dragArea = new android.widget.LinearLayout(ctx);
+                dragArea.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+                dragArea.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                dragArea.setPadding(dp(ctx, 6), 0, 0, 0);
+
+                android.widget.ImageView monitorIcon = makeFloatingIconBtn(ctx, "monitor", android.graphics.Color.parseColor("#9CA3AF"));
+                dragArea.addView(monitorIcon, new android.widget.LinearLayout.LayoutParams(dp(ctx, 16), dp(ctx, 26)));
+
+                android.widget.TextView idLabel = new android.widget.TextView(ctx);
+                idLabel.setText(String.valueOf(displayId));
+                idLabel.setTextColor(android.graphics.Color.parseColor("#9CA3AF"));
+                idLabel.setTextSize(9.5f);
+                idLabel.setPadding(dp(ctx, 3), 0, 0, 0);
+                idLabel.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                dragArea.addView(idLabel, new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.MATCH_PARENT));
+
+                topBar.addView(dragArea, new android.widget.LinearLayout.LayoutParams(
                     0, android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 1f));
 
-                int btnW = dp(ctx, 26);
-                int btnH = dp(ctx, 32);
+                int btnW = dp(ctx, 20);
+                int btnH = dp(ctx, 26);
                 android.widget.ImageView backBtn = makeFloatingIconBtn(ctx, "back", android.graphics.Color.parseColor("#E5E7EB"));
                 topBar.addView(backBtn, new android.widget.LinearLayout.LayoutParams(btnW, btnH));
 
@@ -371,7 +397,7 @@ public final class FusionDeviceControlHelper {
                 topBar.addView(resizeBtn, new android.widget.LinearLayout.LayoutParams(btnW, btnH));
 
                 android.widget.ImageView closeBtn = makeFloatingIconBtn(ctx, "close", android.graphics.Color.parseColor("#FCA5A5"));
-                topBar.addView(closeBtn, new android.widget.LinearLayout.LayoutParams(dp(ctx, 30), btnH));
+                topBar.addView(closeBtn, new android.widget.LinearLayout.LayoutParams(dp(ctx, 22), btnH));
 
                 root.addView(topBar, tbLp);
 
@@ -389,10 +415,10 @@ public final class FusionDeviceControlHelper {
                         | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     android.graphics.PixelFormat.TRANSLUCENT);
                 lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
-                lp.x = dp(ctx, 16);
-                lp.y = dp(ctx, 64);
+                lp.x = dp(ctx, 16 + (offsetStep * 28));
+                lp.y = dp(ctx, 64 + (offsetStep * 28));
 
-                dragTitle.setOnTouchListener(new android.view.View.OnTouchListener() {
+                dragArea.setOnTouchListener(new android.view.View.OnTouchListener() {
                     int ix, iy; float dx, dy;
                     @Override
                     public boolean onTouch(android.view.View v, android.view.MotionEvent e) {
@@ -445,7 +471,7 @@ public final class FusionDeviceControlHelper {
                     if (priv != null) new Thread(() -> priv.execFast("input -d " + displayId + " keyevent 4")).start();
                 });
 
-                minBtn.setOnClickListener(v -> new Thread(() -> setVirtualDisplayMode(ctx, "headless", priv)).start());
+                minBtn.setOnClickListener(v -> new Thread(() -> setVirtualDisplayMode(ctx, displayId, "headless", priv)).start());
 
                 resizeBtn.setOnClickListener(v -> {
                     sizeStep[0] = (sizeStep[0] + 1) % 3;
@@ -457,13 +483,13 @@ public final class FusionDeviceControlHelper {
                 closeBtn.setOnClickListener(v -> new Thread(() -> destroyVirtualDisplay(ctx, displayId, priv)).start());
 
                 wm.addView(root, lp);
-                sFloatingView = root;
-                sFloatingRunning = true;
-                sFloatingThread = new Thread(() -> {
-                    while (sFloatingRunning) {
+                final FloatingWindowHolder[] holderRef = new FloatingWindowHolder[1];
+                Thread t = new Thread(() -> {
+                    FloatingWindowHolder holder = holderRef[0];
+                    while (holder != null && holder.running) {
                         try (java.net.Socket s = new java.net.Socket("127.0.0.1", FusionVirtualDisplayHost.PORT)) {
                             s.setSoTimeout(1500);
-                            s.getOutputStream().write("FRAME\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            s.getOutputStream().write(("FRAME " + displayId + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
                             s.getOutputStream().flush();
                             java.io.DataInputStream dis = new java.io.DataInputStream(s.getInputStream());
                             int len = dis.readInt();
@@ -471,9 +497,9 @@ public final class FusionDeviceControlHelper {
                                 byte[] buf = new byte[len];
                                 dis.readFully(buf);
                                 Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(buf, 0, len);
-                                if (bmp != null && sFloatingRunning) {
+                                if (bmp != null && holder.running) {
                                     iv.post(() -> {
-                                        if (sFloatingRunning) iv.setImageBitmap(bmp);
+                                        if (holder.running) iv.setImageBitmap(bmp);
                                         else bmp.recycle();
                                     });
                                 }
@@ -481,28 +507,28 @@ public final class FusionDeviceControlHelper {
                         } catch (Throwable ignored) {}
                         try { Thread.sleep(65L); } catch (InterruptedException ignored) { break; }
                     }
-                }, "fusion-vdisplay-preview");
-                sFloatingThread.setDaemon(true);
-                sFloatingThread.start();
+                }, "fusion-vdisplay-preview-" + displayId);
+                holderRef[0] = new FloatingWindowHolder(root, t);
+                FLOATING_WINDOWS.put(displayId, holderRef[0]);
+                t.setDaemon(true);
+                t.start();
             } catch (Throwable ignored) {}
         });
     }
 
-    private static void hideFloatingPreview(Context ctx) {
-        sFloatingRunning = false;
-        if (sFloatingThread != null) {
-            sFloatingThread.interrupt();
-            sFloatingThread = null;
-        }
-        android.view.View v = sFloatingView;
-        sFloatingView = null;
-        if (v != null && ctx != null) {
-            new Handler(android.os.Looper.getMainLooper()).post(() -> {
-                try {
-                    android.view.WindowManager wm = (android.view.WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
-                    if (wm != null) wm.removeViewImmediate(v);
-                } catch (Throwable ignored) {}
-            });
+    private static void hideFloatingPreview(Context ctx, int displayId) {
+        FloatingWindowHolder holder = FLOATING_WINDOWS.remove(displayId);
+        if (holder != null) {
+            holder.running = false;
+            if (holder.thread != null) holder.thread.interrupt();
+            if (holder.view != null && ctx != null) {
+                new Handler(android.os.Looper.getMainLooper()).post(() -> {
+                    try {
+                        android.view.WindowManager wm = (android.view.WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+                        if (wm != null) wm.removeViewImmediate(holder.view);
+                    } catch (Throwable ignored) {}
+                });
+            }
         }
     }
 
@@ -540,14 +566,14 @@ public final class FusionDeviceControlHelper {
         JSONObject res = new JSONObject();
         try {
             JSONArray arr = new JSONArray();
-            for (VirtualDisplayHolder h : VIRTUAL_DISPLAYS.values()) {
-                JSONObject item = new JSONObject();
-                item.put("display_id", h.displayId);
-                item.put("name", h.name);
-                item.put("width", h.width);
-                item.put("height", h.height);
-                item.put("dpi", h.dpi);
-                arr.put(item);
+            String hostList = sendHostControl("LIST");
+            if (hostList != null) {
+                try {
+                    JSONArray hArr = new JSONObject(hostList).optJSONArray("displays");
+                    if (hArr != null) {
+                        for (int i = 0; i < hArr.length(); i++) arr.put(hArr.getJSONObject(i));
+                    }
+                } catch (Throwable ignored) {}
             }
             JSONArray allDisplays = new JSONArray();
             if (ctx != null) {
@@ -620,7 +646,7 @@ public final class FusionDeviceControlHelper {
 
         VirtualDisplayHolder h = VIRTUAL_DISPLAYS.get(displayId);
         if (h == null) {
-            byte[] png = fetchHostBinary("SNAP_BYTES");
+            byte[] png = fetchHostBinary("SNAP_BYTES " + displayId);
             if (png != null && png.length > 0) {
                 try {
                     File f = new File(target);
@@ -673,18 +699,20 @@ public final class FusionDeviceControlHelper {
     }
 
     public static JSONObject destroyVirtualDisplay(Context ctx, int displayId, PrivExecutor priv) {
-        hideFloatingPreview(ctx);
+        hideFloatingPreview(ctx, displayId);
+        HOST_DISPLAY_DIMS.remove(displayId);
+        if (isRootAvailable(priv) && displayId > 0) {
+            priv.execFast(
+                "for p in $(dumpsys activity activities | awk '/Display #" + displayId + " /,/Display #/' " +
+                "| grep -oE 'u0 [a-zA-Z0-9._]+/' | cut -d' ' -f2 | tr -d '/' | sort -u); do " +
+                "[ \"$p\" != \"com.termux\" ] && am force-stop \"$p\"; done"
+            );
+        }
         VirtualDisplayHolder h = VIRTUAL_DISPLAYS.remove(displayId);
         if (h == null) {
-            sActiveHostDisplayId = -1;
-            String hostStop = sendHostControl("STOP");
+            String hostStop = sendHostControl("DESTROY " + displayId);
             if (hostStop != null) {
-                try { return new JSONObject(hostStop).put("destroyed_display_id", displayId); } catch (Throwable ignored) {}
-            }
-            if (isRootAvailable(priv)) {
-                JSONObject r = priv.execFast("settings delete global overlay_display_devices");
-                try { r.put("destroyed_display_id", displayId); } catch (Exception ignored) {}
-                return r;
+                try { return new JSONObject(hostStop); } catch (Throwable ignored) {}
             }
             return err("VirtualDisplay not found: " + displayId);
         }

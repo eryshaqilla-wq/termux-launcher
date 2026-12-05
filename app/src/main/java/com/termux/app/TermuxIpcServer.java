@@ -1978,8 +1978,10 @@ public class TermuxIpcServer {
                                 outputStream.flush();
                                 continue;
                             } else if (strTrim.startsWith("VDISPLAY_MODE ")) {
-                                String m = strTrim.substring(14).trim();
-                                outputStream.write((FusionDeviceControlHelper.setVirtualDisplayMode(TermuxIpcServer.getActivity(), m, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
+                                String[] p = strTrim.substring(14).trim().split("\\s+", 2);
+                                int did = p.length == 2 ? Integer.parseInt(p[0]) : -1;
+                                String m = p.length == 2 ? p[1] : p[0];
+                                outputStream.write((FusionDeviceControlHelper.setVirtualDisplayMode(TermuxIpcServer.getActivity(), did, m, TermuxIpcServer::runFastPrivCommandJson).toString() + "\n").getBytes());
                                 outputStream.flush();
                                 continue;
                             } else if (strTrim.equalsIgnoreCase("VDISPLAY_LIST")) {
