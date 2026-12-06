@@ -2217,6 +2217,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         // The wallpaper can have been swapped while we were stopped.
         refreshWallpaperPictureOnArrival();
+        FusionPublicIpHelper.onHostResumed(this, this::refreshAllQuickKeysClusters);
 
         if (mWidgetHostController != null) mWidgetHostController.onStart();
         if (mWidgetPaneController != null) mWidgetPaneController.onStart();
@@ -2483,6 +2484,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         // Also here, not only in onStart: a wallpaper picker shown over this activity never stops
         // it, so the arrival back from one is an onResume on its own.
         refreshWallpaperPictureOnArrival();
+        FusionPublicIpHelper.onHostResumed(this, this::refreshAllQuickKeysClusters);
         com.termux.app.chrome.wallpaper.WallpaperSlots.dropRetiredLiveWallpapers(this);
         redressChromeAfterFirstLayout();
         // A permission answered in the system settings page comes back here, so the sheet reads
@@ -9680,6 +9682,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         // than aged out on resume: the first reading the user sees again has to be the true one.
         mBarCpuSmoother.reset();
         mBarMemorySmoother.reset();
+        FusionPublicIpHelper.unregister(this);
         if (mIsInvalidState)
             return;
         // From here until the layout we come back to has settled, the panes' sizes are kept as

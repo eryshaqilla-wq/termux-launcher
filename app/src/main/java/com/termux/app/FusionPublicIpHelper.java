@@ -48,6 +48,7 @@ public final class FusionPublicIpHelper {
     private static volatile long sLastFetchMs = 0L;
 
     private static boolean sRegistered = false;
+    private static boolean sHasBeenRequested = false;
     @Nullable private static ConnectivityManager.NetworkCallback sCallback = null;
     @Nullable private static WeakReference<Runnable> sOnUpdatedRef = null;
     @Nullable private static Runnable sPendingRefresh = null;
@@ -94,6 +95,7 @@ public final class FusionPublicIpHelper {
     }
 
     public static synchronized void ensureListening(@NonNull Context context, @Nullable Runnable onUpdated) {
+        sHasBeenRequested = true;
         if (onUpdated != null) {
             sOnUpdatedRef = new WeakReference<>(onUpdated);
         }
@@ -133,6 +135,12 @@ public final class FusionPublicIpHelper {
         }
         if (sIp == null || (System.currentTimeMillis() - sLastFetchMs > 300_000L)) {
             refreshAsync(appCtx, null, false);
+        }
+    }
+
+    public static synchronized void onHostResumed(@NonNull Context context, @Nullable Runnable onUpdated) {
+        if (sHasBeenRequested) {
+            ensureListening(context, onUpdated);
         }
     }
 
