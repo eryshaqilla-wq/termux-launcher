@@ -43,6 +43,7 @@ public final class FusionAndroidFakerHelper {
     private static final String ACTION_AF_RANDOMIZE = "com.termux.AF_RANDOMIZE";
     private static final String FAKER_LAST_RANDOM_PATH = "/data/user/0/" + FAKER_PKG + "/files/af_last_random.txt";
     private static final String FAKER_LOG_DB_PATH = "/data/user/0/" + FAKER_PKG + "/databases/app_database";
+    private static final String LSP_MODULES_DB_PATH = "/data/adb/lspd/config/modules_config.db";
 
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
@@ -91,22 +92,71 @@ public final class FusionAndroidFakerHelper {
     @NonNull
     public static List<AfAppItem> listSelectableApps(@NonNull Context context) {
         Set<String> selected = getTargetPackages(context);
+        Set<String> enabledInAf = readAfScopedPackages(context);
         PackageManager pm = context.getPackageManager();
-        List<ApplicationInfo> installed = pm.getInstalledApplications(0);
         List<AfAppItem> list = new ArrayList<>();
         String selfPkg = context.getPackageName();
-        for (ApplicationInfo ai : installed) {
-            if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
-            if (ai.packageName.equals(selfPkg) || ai.packageName.equals(FAKER_PKG)) continue;
-            CharSequence lbl = pm.getApplicationLabel(ai);
-            String label = lbl != null ? lbl.toString() : ai.packageName;
-            list.add(new AfAppItem(ai.packageName, label, selected.contains(ai.packageName)));
+        for (String pkg : enabledInAf) {
+            if (pkg == null || pkg.isEmpty()) continue;
+            if (pkg.equals(selfPkg) || pkg.equals(FAKER_PKG)) continue;
+            String label = pkg;
+            try {
+                ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                CharSequence lbl = pm.getApplicationLabel(ai);
+                if (lbl != null) label = lbl.toString();
+            } catch (PackageManager.NameNotFoundException ignored) {
+                continue;
+            }
+            list.add(new AfAppItem(pkg, label, selected.contains(pkg)));
         }
         Collections.sort(list, (a, b) -> {
             if (a.selected != b.selected) return a.selected ? -1 : 1;
             return a.appLabel.compareToIgnoreCase(b.appLabel);
         });
         return list;
+    }
+
+    @NonNull
+    private static Set<String> readAfScopedPackages(@NonNull Context context) {
+        Set<String> pkgs = new LinkedHashSet<>();
+        File cacheDir = context.getCacheDir();
+        if (cacheDir == null) return pkgs;
+        File tmpDb = new File(cacheDir, "af_tmp_lsp_modules.db");
+        File tmpWal = new File(cacheDir, "af_tmp_lsp_modules.db-wal");
+        File tmpShm = new File(cacheDir, "af_tmp_lsp_modules.db-shm");
+        String p = tmpDb.getAbsolutePath();
+        try {
+            String copyCmd = "cp " + shellQuote(LSP_MODULES_DB_PATH) + " " + shellQuote(p)
+                + " && cp " + shellQuote(LSP_MODULES_DB_PATH + "-wal") + " " + shellQuote(p + "-wal") + " 2>/dev/null; "
+                + "cp " + shellQuote(LSP_MODULES_DB_PATH + "-shm") + " " + shellQuote(p + "-shm") + " 2>/dev/null; "
+                + "chmod 644 " + shellQuote(p) + " " + shellQuote(p + "-wal") + " " + shellQuote(p + "-shm") + " 2>/dev/null; "
+                + "echo OK";
+            String res = runSuCapture(copyCmd).trim();
+            if (res.endsWith("OK") && tmpDb.exists()) {
+                SQLiteDatabase db = SQLiteDatabase.openDatabase(p, null, SQLiteDatabase.OPEN_READONLY);
+                try (Cursor c = db.rawQuery(
+                    "SELECT s.app_pkg_name FROM scope s "
+                        + "INNER JOIN modules m ON s.mid = m.mid "
+                        + "WHERE m.module_pkg_name = ? AND m.enabled = 1",
+                    new String[]{FAKER_PKG})) {
+                    while (c.moveToNext()) {
+                        String pkg = safeCol(c, 0);
+                        if (!pkg.isEmpty()) pkgs.add(pkg);
+                    }
+                } finally {
+                    db.close();
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            tmpDb.delete();
+            //noinspection ResultOfMethodCallIgnored
+            tmpWal.delete();
+            //noinspection ResultOfMethodCallIgnored
+            tmpShm.delete();
+        }
+        return pkgs;
     }
 
     @Nullable

@@ -1261,6 +1261,18 @@ public final class FusionBackupSlotHelper {
         });
 
         dialog.setOnShowListener(d -> {
+            android.view.Window win = dialog.getWindow();
+            if (win != null) {
+                win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                win.setDimAmount(0f);
+                win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            }
+            View container = dialog.findViewById(com.google.android.material.R.id.container);
+            if (container != null) container.setBackgroundColor(Color.TRANSPARENT);
+            View coordinator = dialog.findViewById(com.google.android.material.R.id.coordinator);
+            if (coordinator != null) coordinator.setBackgroundColor(Color.TRANSPARENT);
+            View touchOutside = dialog.findViewById(com.google.android.material.R.id.touch_outside);
+            if (touchOutside != null) touchOutside.setBackgroundColor(Color.TRANSPARENT);
             FrameLayout bs = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (bs != null) {
                 GradientDrawable sheetBg = new GradientDrawable();
@@ -1507,7 +1519,7 @@ public final class FusionBackupSlotHelper {
         final List<FusionAndroidFakerHelper.AfAppItem> items = FusionAndroidFakerHelper.listSelectableApps(context);
         if (items.isEmpty()) {
             TextView empty = new TextView(context);
-            empty.setText("Tidak ada aplikasi pengguna yang ditemukan.");
+            empty.setText("Belum ada aplikasi yang diaktifkan di Android Faker (LSPosed scope).");
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             empty.setTextColor(0xFFA6ADC8);
             empty.setPadding(0, Math.round(6 * density), 0, Math.round(6 * density));
