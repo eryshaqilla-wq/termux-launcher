@@ -34,6 +34,9 @@ public final class ExtraKeyActionLabels {
         if (com.termux.app.FusionPublicIpHelper.isPublicIpKey(spec)) {
             return "IP Eksternal (Negara + IP Publik)";
         }
+        if (com.termux.app.FusionAndroidFakerHelper.isRandomFakerKey(spec)) {
+            return "Random Android Faker (Profil & ID)";
+        }
         if (spec.startsWith("app:")) {
             return "Aplikasi: " + (key.display != null && !key.display.isEmpty() ? key.display : spec.substring(4));
         }
@@ -71,6 +74,9 @@ public final class ExtraKeyActionLabels {
         }
         if (com.termux.app.FusionPublicIpHelper.isPublicIpKey(key.key)) {
             return com.termux.app.FusionPublicIpHelper.getCachedChipLabel();
+        }
+        if (com.termux.app.FusionAndroidFakerHelper.isRandomFakerKey(key.key)) {
+            return "🎲 Faker";
         }
         if (key.key.startsWith("app:")) {
             return "📱";

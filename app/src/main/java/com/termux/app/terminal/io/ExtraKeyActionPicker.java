@@ -239,6 +239,17 @@ public final class ExtraKeyActionPicker {
                 pick.onPicked(ipKey);
             }));
         }
+        if (needle.isEmpty() || matches("faker", needle) || matches("random", needle) || matches("spoof", needle) || matches("imei", needle)) {
+            if (com.termux.app.FusionAndroidFakerHelper.isFakerInstalled(context)) {
+                results.addView(entry("🎲 Random Faker", "Acak profil HP & ID Android Faker dari DB bawaan tanpa buka app", () -> {
+                    ExtraKeysLayoutModel.Key fakerKey = new ExtraKeysLayoutModel.Key(
+                        com.termux.app.FusionAndroidFakerHelper.ACTION_RANDOM_FAKER, false, "🎲 Faker", null);
+                    pick.onPicked(fakerKey);
+                }));
+            } else {
+                results.addView(disabledEntry("🎲 Random Faker", "Acak profil HP & ID Android Faker tanpa buka app", "Belum terpasang"));
+            }
+        }
 
         // Backup Profile Slots (.backup)
         if (needle.isEmpty() || matches("slot", needle) || matches("backup", needle) || matches("profile", needle)) {

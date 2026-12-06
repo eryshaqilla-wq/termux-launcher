@@ -22119,6 +22119,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             toggleDisplayFullscreen();
         } else if (FusionPublicIpHelper.isPublicIpKey(actionKey)) {
             FusionPublicIpHelper.onChipTapped(this, this::refreshAllQuickKeysClusters);
+        } else if (FusionAndroidFakerHelper.isRandomFakerKey(actionKey)) {
+            FusionAndroidFakerHelper.randomizeNow(this);
         } else if ("KEYBOARD".equalsIgnoreCase(actionKey)) {
             toggleDisplayKeyboard();
         } else if ("tool:mouse.toggle".equalsIgnoreCase(actionKey) || "MOUSE".equalsIgnoreCase(actionKey)) {
@@ -22418,6 +22420,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 } else if (FusionPublicIpHelper.isPublicIpKey(key.key)) {
                     FusionPublicIpHelper.ensureListening(this, this::refreshAllQuickKeysClusters);
                     label = FusionPublicIpHelper.getCachedChipLabel();
+                } else if (FusionAndroidFakerHelper.isRandomFakerKey(key.key)) {
+                    label = "🎲 Faker";
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_PREV.equalsIgnoreCase(key.key)) {
                     label = "◀ Slot";
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_NEXT.equalsIgnoreCase(key.key)) {
@@ -22562,6 +22566,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
         if (FusionPublicIpHelper.isPublicIpKey(actionKey)) {
             FusionPublicIpHelper.onChipTapped(this, this::refreshAllQuickKeysClusters);
+            return;
+        }
+        if (FusionAndroidFakerHelper.isRandomFakerKey(actionKey)) {
+            FusionAndroidFakerHelper.randomizeNow(this);
             return;
         }
         if (FusionBackupSlotHelper.ACTION_SLOT_PREV.equalsIgnoreCase(actionKey) || "tool:backup.prev".equalsIgnoreCase(actionKey)) {
@@ -22802,6 +22810,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             FusionPublicIpHelper.onChipTapped(this, this::refreshAllQuickKeysClusters);
             return;
         }
+        if (FusionAndroidFakerHelper.isRandomFakerKey(actionKey)) {
+            FusionAndroidFakerHelper.randomizeNow(this);
+            return;
+        }
         if (FusionBackupSlotHelper.ACTION_SLOT_PREV.equalsIgnoreCase(actionKey) || "tool:backup.prev".equalsIgnoreCase(actionKey)) {
             FusionBackupSlotHelper.prevSlot(this, this::refreshAllQuickKeysClusters);
             return;
@@ -23027,6 +23039,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 } else if (FusionPublicIpHelper.isPublicIpKey(key.key)) {
                     FusionPublicIpHelper.ensureListening(this, this::refreshAllQuickKeysClusters);
                     label = FusionPublicIpHelper.getCachedChipLabel();
+                } else if (FusionAndroidFakerHelper.isRandomFakerKey(key.key)) {
+                    label = "🎲 Faker";
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_PREV.equalsIgnoreCase(key.key)) {
                     label = "◀ Slot";
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_NEXT.equalsIgnoreCase(key.key)) {
