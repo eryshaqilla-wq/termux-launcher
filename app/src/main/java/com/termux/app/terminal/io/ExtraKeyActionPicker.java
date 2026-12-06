@@ -240,7 +240,10 @@ public final class ExtraKeyActionPicker {
             }));
         }
         if (needle.isEmpty() || matches("faker", needle) || matches("random", needle) || matches("spoof", needle) || matches("imei", needle)) {
-            if (com.termux.app.FusionAndroidFakerHelper.isFakerInstalled(context)) {
+            boolean isRoot = com.termux.app.FusionBackupSlotHelper.isRootAvailable();
+            if (!isRoot) {
+                results.addView(disabledEntry("Random Faker", "Acak profil HP & ID Android Faker dari DB bawaan (Perlu Root)", "Non-Root"));
+            } else if (com.termux.app.FusionAndroidFakerHelper.isFakerInstalled(context)) {
                 results.addView(entry("Random Faker", "Acak profil HP & ID Android Faker dari DB bawaan tanpa buka app", () -> {
                     ExtraKeysLayoutModel.Key fakerKey = new ExtraKeysLayoutModel.Key(
                         com.termux.app.FusionAndroidFakerHelper.ACTION_RANDOM_FAKER, false, "Faker", null);
