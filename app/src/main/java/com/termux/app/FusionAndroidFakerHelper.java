@@ -260,7 +260,8 @@ public final class FusionAndroidFakerHelper {
 
     @NonNull
     private static String performRandomize(@NonNull Context appCtx) throws Exception {
-        runSuCapture("rm -f " + shellQuote(FAKER_LAST_RANDOM_PATH));
+        runSuCapture("rm -f " + shellQuote(FAKER_LAST_RANDOM_PATH)
+            + "; am force-stop " + shellQuote(FAKER_PKG));
         String bcastOut = runSuCapture("am broadcast -n " + shellQuote(FAKER_RECEIVER)
             + " -a " + shellQuote(ACTION_AF_RANDOMIZE)).trim();
         if (!bcastOut.contains("Broadcast completed")) {
