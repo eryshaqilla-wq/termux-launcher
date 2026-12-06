@@ -9787,6 +9787,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         super.onDestroy();
         Logger.logDebug(LOG_TAG, "onDestroy");
         cleanupClipboardSync();
+        FusionPublicIpHelper.unregister(this);
         com.termux.app.x11.ChrootDistro.setOnSyncCompleted(null);
         if (sLiveActivity != null && sLiveActivity.get() == this) sLiveActivity = null;
         // First: what follows (the keyboard's teardown among it) must not book passes or holds
@@ -22116,6 +22117,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         String actionKey = key.key;
         if ("FULLSCREEN".equalsIgnoreCase(actionKey)) {
             toggleDisplayFullscreen();
+        } else if (FusionPublicIpHelper.isPublicIpKey(actionKey)) {
+            FusionPublicIpHelper.onChipTapped(this, this::refreshAllQuickKeysClusters);
         } else if ("KEYBOARD".equalsIgnoreCase(actionKey)) {
             toggleDisplayKeyboard();
         } else if ("tool:mouse.toggle".equalsIgnoreCase(actionKey) || "MOUSE".equalsIgnoreCase(actionKey)) {
@@ -22412,6 +22415,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             if (label == null || label.isEmpty()) {
                 if ("AIRPLANE".equalsIgnoreCase(key.key)) {
                     label = "✈️";
+                } else if (FusionPublicIpHelper.isPublicIpKey(key.key)) {
+                    FusionPublicIpHelper.ensureListening(this, this::refreshAllQuickKeysClusters);
+                    label = FusionPublicIpHelper.getCachedChipLabel();
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_PREV.equalsIgnoreCase(key.key)) {
                     label = "◀ Slot";
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_NEXT.equalsIgnoreCase(key.key)) {
@@ -22433,6 +22439,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 if (label.equals("Slot") || label.equalsIgnoreCase("Slot") || label.isEmpty()) {
                     label = FusionBackupSlotHelper.getCurrentSlotCached();
                 }
+            } else if (FusionPublicIpHelper.isPublicIpKey(key.key)
+                && ("🌐 IP".equals(label) || "IP".equalsIgnoreCase(label))) {
+                FusionPublicIpHelper.ensureListening(this, this::refreshAllQuickKeysClusters);
+                label = FusionPublicIpHelper.getCachedChipLabel();
             }
             btn.setText(com.termux.shared.termux.font.NerdFontSpans.span(this, label));
             if (terminalFont != null) {
@@ -22548,6 +22558,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
         if ("AIRPLANE".equalsIgnoreCase(actionKey) || "tool:airplane.toggle".equalsIgnoreCase(actionKey)) {
             FusionAirplaneModeHelper.toggle(this, null);
+            return;
+        }
+        if (FusionPublicIpHelper.isPublicIpKey(actionKey)) {
+            FusionPublicIpHelper.onChipTapped(this, this::refreshAllQuickKeysClusters);
             return;
         }
         if (FusionBackupSlotHelper.ACTION_SLOT_PREV.equalsIgnoreCase(actionKey) || "tool:backup.prev".equalsIgnoreCase(actionKey)) {
@@ -22784,6 +22798,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             FusionAirplaneModeHelper.toggle(this, null);
             return;
         }
+        if (FusionPublicIpHelper.isPublicIpKey(actionKey)) {
+            FusionPublicIpHelper.onChipTapped(this, this::refreshAllQuickKeysClusters);
+            return;
+        }
         if (FusionBackupSlotHelper.ACTION_SLOT_PREV.equalsIgnoreCase(actionKey) || "tool:backup.prev".equalsIgnoreCase(actionKey)) {
             FusionBackupSlotHelper.prevSlot(this, this::refreshAllQuickKeysClusters);
             return;
@@ -23006,6 +23024,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     label = "📱";
                 } else if ("AIRPLANE".equalsIgnoreCase(key.key)) {
                     label = "✈️";
+                } else if (FusionPublicIpHelper.isPublicIpKey(key.key)) {
+                    FusionPublicIpHelper.ensureListening(this, this::refreshAllQuickKeysClusters);
+                    label = FusionPublicIpHelper.getCachedChipLabel();
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_PREV.equalsIgnoreCase(key.key)) {
                     label = "◀ Slot";
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_NEXT.equalsIgnoreCase(key.key)) {
@@ -23027,6 +23048,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 if (label.equals("Slot") || label.equalsIgnoreCase("Slot") || label.isEmpty()) {
                     label = FusionBackupSlotHelper.getCurrentSlotCached();
                 }
+            } else if (FusionPublicIpHelper.isPublicIpKey(key.key)
+                && ("🌐 IP".equals(label) || "IP".equalsIgnoreCase(label))) {
+                FusionPublicIpHelper.ensureListening(this, this::refreshAllQuickKeysClusters);
+                label = FusionPublicIpHelper.getCachedChipLabel();
             }
             btn.setText(com.termux.shared.termux.font.NerdFontSpans.span(this, label));
             if (terminalFont != null) {

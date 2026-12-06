@@ -31,6 +31,9 @@ public final class ExtraKeyActionLabels {
         if ("AIRPLANE".equalsIgnoreCase(spec) || "tool:airplane.toggle".equalsIgnoreCase(spec)) {
             return "Mode Pesawat (Auto Root/Shizuku)";
         }
+        if (com.termux.app.FusionPublicIpHelper.isPublicIpKey(spec)) {
+            return "IP Eksternal (Negara + IP Publik)";
+        }
         if (spec.startsWith("app:")) {
             return "Aplikasi: " + (key.display != null && !key.display.isEmpty() ? key.display : spec.substring(4));
         }
@@ -65,6 +68,9 @@ public final class ExtraKeyActionLabels {
                                  @NonNull ExtraKeysConstants.ExtraKeyDisplayMap displayMap) {
         if (key.display != null && !key.display.isEmpty()) {
             return key.display;
+        }
+        if (com.termux.app.FusionPublicIpHelper.isPublicIpKey(key.key)) {
+            return com.termux.app.FusionPublicIpHelper.getCachedChipLabel();
         }
         if (key.key.startsWith("app:")) {
             return "📱";

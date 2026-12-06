@@ -187,6 +187,7 @@ public final class ExtraKeyDetailSheet {
             && !key.key.startsWith("app:")
             && !ExtraKeyActionLabels.isNamedKey(key.key)
             && !"AIRPLANE".equalsIgnoreCase(key.key)
+            && !com.termux.app.FusionPublicIpHelper.isPublicIpKey(key.key)
             && !"BOOST".equalsIgnoreCase(key.key)
             && !"KEYBOARD".equalsIgnoreCase(key.key)
             && !key.key.startsWith("tool:backup.");

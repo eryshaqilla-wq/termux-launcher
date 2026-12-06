@@ -232,6 +232,13 @@ public final class ExtraKeyActionPicker {
                 pick.onPicked(airplaneKey);
             }));
         }
+        if (needle.isEmpty() || matches("ip", needle) || matches("public ip", needle) || matches("external", needle) || matches("eksternal", needle)) {
+            results.addView(entry("🌐 IP Eksternal", "Tampilkan kode negara & IP publik (mis. ID 103.x.x.x); ketuk untuk refresh & salin", () -> {
+                ExtraKeysLayoutModel.Key ipKey = new ExtraKeysLayoutModel.Key(
+                    com.termux.app.FusionPublicIpHelper.ACTION_PUBLIC_IP, false, null, null);
+                pick.onPicked(ipKey);
+            }));
+        }
 
         // Backup Profile Slots (.backup)
         if (needle.isEmpty() || matches("slot", needle) || matches("backup", needle) || matches("profile", needle)) {

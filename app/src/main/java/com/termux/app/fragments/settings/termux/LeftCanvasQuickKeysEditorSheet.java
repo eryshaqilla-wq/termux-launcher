@@ -136,6 +136,8 @@ public final class LeftCanvasQuickKeysEditorSheet {
                         label = "📱 App";
                     } else if ("AIRPLANE".equalsIgnoreCase(key.key)) {
                         label = "✈️";
+                    } else if (com.termux.app.FusionPublicIpHelper.isPublicIpKey(key.key)) {
+                        label = com.termux.app.FusionPublicIpHelper.getCachedChipLabel();
                     } else if (com.termux.app.FusionBackupSlotHelper.ACTION_SLOT_PREV.equalsIgnoreCase(key.key)) {
                         label = "◀ Slot";
                     } else if (com.termux.app.FusionBackupSlotHelper.ACTION_SLOT_NEXT.equalsIgnoreCase(key.key)) {
