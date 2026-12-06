@@ -1486,6 +1486,24 @@ public final class FusionBackupSlotHelper {
     private static void renderAfAppsSelectorList(@NonNull Context context, @NonNull LinearLayout container,
                                                  @NonNull MaterialButton btnAfAppsDropdown, float density) {
         container.removeAllViews();
+
+        final TextView activeAfInfo = new TextView(context);
+        activeAfInfo.setText("Memuat profil AF aktif...");
+        activeAfInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        activeAfInfo.setTextColor(0xFFA6E3A1);
+        activeAfInfo.setPadding(Math.round(8 * density), Math.round(6 * density),
+            Math.round(8 * density), Math.round(6 * density));
+        activeAfInfo.setBackground(FusionUiHelper.createRounded(0xFF11111B, 0xFF313244, 6.0f));
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        infoLp.setMargins(0, 0, 0, Math.round(6 * density));
+        container.addView(activeAfInfo, infoLp);
+
+        EXECUTOR.execute(() -> {
+            final String summary = FusionAndroidFakerHelper.readCurrentSpoofSummary();
+            MAIN_HANDLER.post(() -> activeAfInfo.setText(summary));
+        });
+
         final List<FusionAndroidFakerHelper.AfAppItem> items = FusionAndroidFakerHelper.listSelectableApps(context);
         if (items.isEmpty()) {
             TextView empty = new TextView(context);

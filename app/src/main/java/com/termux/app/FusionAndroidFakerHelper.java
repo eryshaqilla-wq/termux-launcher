@@ -131,6 +131,39 @@ public final class FusionAndroidFakerHelper {
         }
     }
 
+    @NonNull
+    public static String readCurrentSpoofSummary() {
+        try {
+            String prefsPath = runSuCapture("ls " + FAKER_PREFS_GLOB + " 2>/dev/null | head -n 1").trim();
+            if (prefsPath.isEmpty()) {
+                return "Profil AF belum terbaca (buka Android Faker 1x dulu)";
+            }
+            String xml = runSuCapture("cat " + shellQuote(prefsPath));
+            if (xml.isEmpty()) {
+                return "Profil AF kosong";
+            }
+            Map<String, String> vals = new LinkedHashMap<>();
+            Matcher m = STRING_TAG_PATTERN.matcher(xml);
+            while (m.find()) {
+                vals.put(m.group(1), m.group(2));
+            }
+            String brand = vals.getOrDefault("spoofDevice__build_brand", "");
+            String model = vals.getOrDefault("spoofDevice__build_model", "");
+            String osv = vals.getOrDefault("spoofDevice__version_release", "");
+            String iso = vals.getOrDefault("ciso_val", "").toUpperCase(Locale.ROOT);
+            String id = vals.getOrDefault("id_val", "-");
+            String imei = vals.getOrDefault("imei_val1", "-");
+            String mac = vals.getOrDefault("wmac_val", "-");
+            String deviceTitle = (brand + " " + model).trim();
+            if (deviceTitle.isEmpty()) deviceTitle = "Unknown";
+            return "Aktif: " + deviceTitle + " (A" + osv + ")" + (iso.isEmpty() ? "" : " · " + iso)
+                + "\nID: " + id + " · IMEI: " + imei
+                + "\nMAC: " + mac;
+        } catch (Exception e) {
+            return "Gagal membaca profil AF aktif";
+        }
+    }
+
     public static boolean isRandomFakerKey(@Nullable String key) {
         if (key == null) return false;
         String k = key.trim();
