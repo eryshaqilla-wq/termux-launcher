@@ -310,10 +310,25 @@ public final class FusionAndroidFakerHelper {
 
     @NonNull
     private static String performRandomize(@NonNull Context appCtx) throws Exception {
+        Set<String> targets = getTargetPackages(appCtx);
         runSuCapture("rm -f " + shellQuote(FAKER_LAST_RANDOM_PATH)
             + "; am force-stop " + shellQuote(FAKER_PKG));
-        String bcastOut = runSuCapture("am broadcast -n " + shellQuote(FAKER_RECEIVER)
-            + " -a " + shellQuote(ACTION_AF_RANDOMIZE)).trim();
+        StringBuilder bcastCmd = new StringBuilder();
+        bcastCmd.append("am broadcast -n ").append(shellQuote(FAKER_RECEIVER))
+            .append(" -a ").append(shellQuote(ACTION_AF_RANDOMIZE));
+        if (!targets.isEmpty()) {
+            StringBuilder pkgsCsv = new StringBuilder();
+            for (String pkg : targets) {
+                if (pkg != null && !pkg.trim().isEmpty()) {
+                    if (pkgsCsv.length() > 0) pkgsCsv.append(',');
+                    pkgsCsv.append(pkg.trim());
+                }
+            }
+            if (pkgsCsv.length() > 0) {
+                bcastCmd.append(" --esa packages ").append(shellQuote(pkgsCsv.toString()));
+            }
+        }
+        String bcastOut = runSuCapture(bcastCmd.toString()).trim();
         if (!bcastOut.contains("Broadcast completed")) {
             throw new IllegalStateException("Broadcast Android Faker gagal: " + bcastOut);
         }
@@ -328,7 +343,6 @@ public final class FusionAndroidFakerHelper {
             throw new IllegalStateException("FakerUnlocker belum merespons (cek modul aktif di LSPosed)");
         }
 
-        Set<String> targets = getTargetPackages(appCtx);
         if (!targets.isEmpty()) {
             StringBuilder stopCmd = new StringBuilder();
             for (String pkg : targets) {
