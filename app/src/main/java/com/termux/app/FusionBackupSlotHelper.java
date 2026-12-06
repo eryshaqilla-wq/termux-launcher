@@ -801,7 +801,6 @@ public final class FusionBackupSlotHelper {
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(padH, 0, padH, Math.round(16 * density));
-        root.setBackground(FusionUiHelper.createRounded(0xFF1E1E2E, 0xFF313244, 16.0f));
 
         root.addView(new BottomSheetDragHandleView(context), new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -840,7 +839,7 @@ public final class FusionBackupSlotHelper {
 
         MaterialButton backupAppBtn = new MaterialButton(context, null,
             androidx.appcompat.R.attr.borderlessButtonStyle);
-        backupAppBtn.setText("📱 .backup");
+        backupAppBtn.setText(".backup");
         backupAppBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         backupAppBtn.setPadding(Math.round(8 * density), 0, Math.round(8 * density), 0);
         backupAppBtn.setInsetTop(0);
@@ -1180,6 +1179,7 @@ public final class FusionBackupSlotHelper {
                     0, 0
                 });
                 bs.setBackground(sheetBg);
+                bs.setElevation(0f);
                 BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(bs);
                 behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
                 behavior.setSkipCollapsed(true);
@@ -1188,7 +1188,8 @@ public final class FusionBackupSlotHelper {
 
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            dialog.getWindow().setDimAmount(0.55f);
+            dialog.getWindow().setDimAmount(0f);
+            dialog.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         }
 
         dialog.show();
@@ -1212,7 +1213,7 @@ public final class FusionBackupSlotHelper {
             boolean isActive = slot.equals(activeSlot);
 
             TextView chip = new TextView(context);
-            chip.setText(isActive ? ("✓ " + slot) : slot);
+            chip.setText(slot);
             chip.setGravity(Gravity.CENTER);
             chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
             if (nerdFont != null) chip.setTypeface(nerdFont);
@@ -1348,7 +1349,7 @@ public final class FusionBackupSlotHelper {
             if (app.isInstalled) {
                 MaterialButton openBtn = new MaterialButton(context, null,
                     androidx.appcompat.R.attr.borderlessButtonStyle);
-                openBtn.setText("🚀 Buka");
+                openBtn.setText("Buka");
                 openBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
                 openBtn.setPadding(Math.round(8 * density), 0, Math.round(8 * density), 0);
                 openBtn.setOnClickListener(v -> {
