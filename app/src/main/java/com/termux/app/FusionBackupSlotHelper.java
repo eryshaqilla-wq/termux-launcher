@@ -387,12 +387,14 @@ public final class FusionBackupSlotHelper {
         final boolean clearCache = isAutoClearCacheEnabled(appCtx);
         EXECUTOR.execute(() -> {
             boolean success = executeSlotSwitch(targetSlot, clearCache);
+            String afResult = success ? FusionAndroidFakerHelper.randomizeForSlotSwitch(appCtx) : null;
             synchronized (FusionBackupSlotHelper.class) {
                 sCachedCurrentSlot = targetSlot;
             }
             MAIN_HANDLER.post(() -> {
                 if (success) {
-                    String msg = "Slot Aktif: " + targetSlot + (clearCache ? ", Dan Cache Dibersihkan!" : "");
+                    String msg = "Slot Aktif: " + targetSlot + (clearCache ? ", Dan Cache Dibersihkan!" : "")
+                        + (afResult != null ? ("\n" + afResult) : "");
                     FusionToast.show(appCtx, msg);
                 } else {
                     FusionToast.show(appCtx, "⚠️ Gagal mengganti slot: " + targetSlot);
@@ -943,6 +945,97 @@ public final class FusionBackupSlotHelper {
             });
         }
 
+        // Baris Kontrol Android Faker: [ Auto Acak AF: ON/OFF ] + [ AF Apps (N) ▼ ]
+        final boolean fakerOk = rootOk && FusionAndroidFakerHelper.isFakerInstalled(context);
+        LinearLayout toolbarRowFaker = new LinearLayout(context);
+        toolbarRowFaker.setOrientation(LinearLayout.HORIZONTAL);
+        toolbarRowFaker.setGravity(Gravity.CENTER_VERTICAL);
+        toolbarRowFaker.setPadding(0, 0, 0, Math.round(6 * density));
+
+        final boolean[] autoFakerEnabled = { FusionAndroidFakerHelper.isAutoRandomOnSlotSwitch(context) };
+        final MaterialButton btnAutoFaker = new MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        btnAutoFaker.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        btnAutoFaker.setTypeface(Typeface.DEFAULT_BOLD);
+        btnAutoFaker.setPadding(Math.round(8 * density), 0, Math.round(8 * density), 0);
+        btnAutoFaker.setCornerRadius(Math.round(6 * density));
+        btnAutoFaker.setInsetTop(0);
+        btnAutoFaker.setInsetBottom(0);
+
+        final Runnable updateAutoFakerStyle = () -> {
+            if (autoFakerEnabled[0]) {
+                btnAutoFaker.setText("Auto Acak AF: ON");
+                btnAutoFaker.setTextColor(0xFFA6E3A1);
+                btnAutoFaker.setBackground(FusionUiHelper.createRounded(0x26A6E3A1, 0xFFA6E3A1, 6.0f));
+            } else {
+                btnAutoFaker.setText("Auto Acak AF: OFF");
+                btnAutoFaker.setTextColor(0xFFA6ADC8);
+                btnAutoFaker.setBackground(FusionUiHelper.createRounded(0xFF313244, 0xFF45475A, 6.0f));
+            }
+        };
+        updateAutoFakerStyle.run();
+        btnAutoFaker.setEnabled(fakerOk);
+        if (!fakerOk) {
+            btnAutoFaker.setAlpha(0.38f);
+        } else {
+            btnAutoFaker.setOnClickListener(v -> {
+                autoFakerEnabled[0] = !autoFakerEnabled[0];
+                FusionAndroidFakerHelper.setAutoRandomOnSlotSwitch(context, autoFakerEnabled[0]);
+                updateAutoFakerStyle.run();
+                FusionToast.show(context, autoFakerEnabled[0] ? "Auto Acak AF: AKTIF" : "Auto Acak AF: NONAKTIF");
+            });
+        }
+        LinearLayout.LayoutParams btnAutoFakerLp = new LinearLayout.LayoutParams(0, Math.round(34 * density), 1f);
+        btnAutoFakerLp.setMargins(0, 0, Math.round(4 * density), 0);
+        toolbarRowFaker.addView(btnAutoFaker, btnAutoFakerLp);
+
+        int initAfCount = FusionAndroidFakerHelper.getTargetPackages(context).size();
+        final MaterialButton btnAfAppsDropdown = new MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        btnAfAppsDropdown.setText("AF Apps (" + initAfCount + ") ▼");
+        btnAfAppsDropdown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        btnAfAppsDropdown.setTypeface(Typeface.DEFAULT_BOLD);
+        btnAfAppsDropdown.setPadding(Math.round(8 * density), 0, Math.round(8 * density), 0);
+        btnAfAppsDropdown.setTextColor(0xFF89B4FA);
+        btnAfAppsDropdown.setBackground(FusionUiHelper.createRounded(0x2689B4FA, 0xFF89B4FA, 6.0f));
+        btnAfAppsDropdown.setCornerRadius(Math.round(6 * density));
+        btnAfAppsDropdown.setInsetTop(0);
+        btnAfAppsDropdown.setInsetBottom(0);
+        btnAfAppsDropdown.setEnabled(fakerOk);
+        if (!fakerOk) btnAfAppsDropdown.setAlpha(0.38f);
+
+        LinearLayout.LayoutParams btnAfAppsLp = new LinearLayout.LayoutParams(0, Math.round(34 * density), 1f);
+        btnAfAppsLp.setMargins(Math.round(4 * density), 0, 0, 0);
+        toolbarRowFaker.addView(btnAfAppsDropdown, btnAfAppsLp);
+        root.addView(toolbarRowFaker);
+
+        ScrollView afAppsScroll = new ScrollView(context);
+        afAppsScroll.setPadding(Math.round(10 * density), Math.round(6 * density), Math.round(10 * density), Math.round(6 * density));
+        afAppsScroll.setBackground(FusionUiHelper.createRounded(0xFF181825, 0xFF313244, 8.0f));
+        afAppsScroll.setVisibility(View.GONE);
+        LinearLayout.LayoutParams afDropLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(180 * density));
+        afDropLp.setMargins(0, 0, 0, Math.round(6 * density));
+        afAppsScroll.setLayoutParams(afDropLp);
+
+        LinearLayout afAppsItemsList = new LinearLayout(context);
+        afAppsItemsList.setOrientation(LinearLayout.VERTICAL);
+        afAppsScroll.addView(afAppsItemsList);
+        root.addView(afAppsScroll);
+
+        if (fakerOk) {
+            btnAfAppsDropdown.setOnClickListener(v -> {
+                boolean isExpanded = (afAppsScroll.getVisibility() == View.VISIBLE);
+                if (!isExpanded) {
+                    renderAfAppsSelectorList(context, afAppsItemsList, btnAfAppsDropdown, density);
+                }
+                afAppsScroll.setVisibility(isExpanded ? View.GONE : View.VISIBLE);
+                String currentLabel = btnAfAppsDropdown.getText().toString();
+                if (currentLabel.contains("▼")) {
+                    btnAfAppsDropdown.setText(currentLabel.replace("▼", "▲"));
+                } else if (currentLabel.contains("▲")) {
+                    btnAfAppsDropdown.setText(currentLabel.replace("▲", "▼"));
+                }
+            });
+        }
+
         // Baris Kontrol Ringkas 2: Buat Slot Cepat (+1, +10, +20, +Kustom)
         LinearLayout createRow = new LinearLayout(context);
         createRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1387,6 +1480,74 @@ public final class FusionBackupSlotHelper {
                 sepLp.setMargins(Math.round(46 * density), 0, 0, 0);
                 container.addView(sep, sepLp);
             }
+        }
+    }
+
+    private static void renderAfAppsSelectorList(@NonNull Context context, @NonNull LinearLayout container,
+                                                 @NonNull MaterialButton btnAfAppsDropdown, float density) {
+        container.removeAllViews();
+        final List<FusionAndroidFakerHelper.AfAppItem> items = FusionAndroidFakerHelper.listSelectableApps(context);
+        if (items.isEmpty()) {
+            TextView empty = new TextView(context);
+            empty.setText("Tidak ada aplikasi pengguna yang ditemukan.");
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            empty.setTextColor(0xFFA6ADC8);
+            empty.setPadding(0, Math.round(6 * density), 0, Math.round(6 * density));
+            container.addView(empty);
+            return;
+        }
+
+        final java.util.Set<String> selected = new java.util.LinkedHashSet<>(
+            FusionAndroidFakerHelper.getTargetPackages(context));
+        int onSurface = M3.onSurface(context);
+        int onSurfaceVar = M3.onSurfaceVariant(context);
+
+        for (int i = 0; i < items.size(); i++) {
+            final FusionAndroidFakerHelper.AfAppItem item = items.get(i);
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Math.round(4 * density), 0, Math.round(4 * density));
+
+            android.widget.CheckBox cb = new android.widget.CheckBox(context);
+            cb.setChecked(selected.contains(item.packageName));
+            cb.setClickable(false);
+            cb.setFocusable(false);
+            row.addView(cb);
+
+            LinearLayout infoCol = new LinearLayout(context);
+            infoCol.setOrientation(LinearLayout.VERTICAL);
+            infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            infoCol.setPadding(Math.round(6 * density), 0, 0, 0);
+
+            TextView labelTv = new TextView(context);
+            labelTv.setText(item.appLabel);
+            labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            labelTv.setTextColor(onSurface);
+            labelTv.setTypeface(Typeface.DEFAULT_BOLD);
+            infoCol.addView(labelTv);
+
+            TextView pkgTv = new TextView(context);
+            pkgTv.setText(item.packageName);
+            pkgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+            pkgTv.setTextColor(onSurfaceVar);
+            infoCol.addView(pkgTv);
+
+            row.addView(infoCol);
+            row.setClickable(true);
+            row.setOnClickListener(v -> {
+                boolean next = !cb.isChecked();
+                cb.setChecked(next);
+                if (next) {
+                    selected.add(item.packageName);
+                } else {
+                    selected.remove(item.packageName);
+                }
+                FusionAndroidFakerHelper.setTargetPackages(context, selected);
+                btnAfAppsDropdown.setText("AF Apps (" + selected.size() + ") ▲");
+            });
+
+            container.addView(row);
         }
     }
 }

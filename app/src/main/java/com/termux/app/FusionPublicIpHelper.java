@@ -65,7 +65,7 @@ public final class FusionPublicIpHelper {
         String ip = sIp;
         String cc = sCountryCode;
         if (ip == null || ip.isEmpty()) {
-            return "🌐 IP";
+            return "IP";
         }
         if (cc != null && !cc.isEmpty()) {
             return cc + " " + ip;
@@ -161,9 +161,9 @@ public final class FusionPublicIpHelper {
         String currentIp = sIp;
         if (currentIp != null && !currentIp.isEmpty()) {
             copyToClipboard(activity, currentIp);
-            FusionToast.show(activity, "🌐 " + getSummaryText() + " · Disalin");
+            FusionToast.show(activity, getSummaryText() + " · Disalin");
         } else {
-            FusionToast.show(activity, "🌐 Mengambil IP eksternal...");
+            FusionToast.show(activity, "Mengambil IP eksternal...");
         }
         refreshAsync(activity.getApplicationContext(), activity, true);
     }
@@ -202,7 +202,7 @@ public final class FusionPublicIpHelper {
                         FusionToast.show(toastActivity, "⚠️ Gagal cek IP eksternal (offline)");
                     } else if (forceToastOnChange && changed && sIp != null) {
                         copyToClipboard(toastActivity, sIp);
-                        FusionToast.show(toastActivity, "🌐 " + getSummaryText() + " · Disalin");
+                        FusionToast.show(toastActivity, getSummaryText() + " · Disalin");
                     }
                 }
             });

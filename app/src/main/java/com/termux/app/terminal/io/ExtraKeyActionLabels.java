@@ -76,7 +76,7 @@ public final class ExtraKeyActionLabels {
             return com.termux.app.FusionPublicIpHelper.getCachedChipLabel();
         }
         if (com.termux.app.FusionAndroidFakerHelper.isRandomFakerKey(key.key)) {
-            return "🎲 Faker";
+            return "Faker";
         }
         if (key.key.startsWith("app:")) {
             return "📱";

@@ -22421,7 +22421,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     FusionPublicIpHelper.ensureListening(this, this::refreshAllQuickKeysClusters);
                     label = FusionPublicIpHelper.getCachedChipLabel();
                 } else if (FusionAndroidFakerHelper.isRandomFakerKey(key.key)) {
-                    label = "🎲 Faker";
+                    label = "Faker";
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_PREV.equalsIgnoreCase(key.key)) {
                     label = "◀ Slot";
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_NEXT.equalsIgnoreCase(key.key)) {
@@ -22444,7 +22444,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     label = FusionBackupSlotHelper.getCurrentSlotCached();
                 }
             } else if (FusionPublicIpHelper.isPublicIpKey(key.key)
-                && ("🌐 IP".equals(label) || "IP".equalsIgnoreCase(label))) {
+                && ("IP".equalsIgnoreCase(label) || "🌐 IP".equals(label))) {
                 FusionPublicIpHelper.ensureListening(this, this::refreshAllQuickKeysClusters);
                 label = FusionPublicIpHelper.getCachedChipLabel();
             }
@@ -23040,7 +23040,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     FusionPublicIpHelper.ensureListening(this, this::refreshAllQuickKeysClusters);
                     label = FusionPublicIpHelper.getCachedChipLabel();
                 } else if (FusionAndroidFakerHelper.isRandomFakerKey(key.key)) {
-                    label = "🎲 Faker";
+                    label = "Faker";
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_PREV.equalsIgnoreCase(key.key)) {
                     label = "◀ Slot";
                 } else if (FusionBackupSlotHelper.ACTION_SLOT_NEXT.equalsIgnoreCase(key.key)) {
@@ -23063,7 +23063,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     label = FusionBackupSlotHelper.getCurrentSlotCached();
                 }
             } else if (FusionPublicIpHelper.isPublicIpKey(key.key)
-                && ("🌐 IP".equals(label) || "IP".equalsIgnoreCase(label))) {
+                && ("IP".equalsIgnoreCase(label) || "🌐 IP".equals(label))) {
                 FusionPublicIpHelper.ensureListening(this, this::refreshAllQuickKeysClusters);
                 label = FusionPublicIpHelper.getCachedChipLabel();
             }

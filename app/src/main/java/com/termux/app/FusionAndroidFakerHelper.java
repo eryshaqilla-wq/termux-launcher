@@ -2,6 +2,8 @@ package com.termux.app;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -18,9 +20,14 @@ import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -51,7 +58,78 @@ public final class FusionAndroidFakerHelper {
         "<string\\s+name=\"([^\"]+)\">([\\s\\S]*?)</string>"
     );
 
+    private static final String PREFS_NAME = "fusion_backup_slot_prefs";
+    private static final String KEY_AUTO_RANDOM_ON_SLOT = "fusion_af_auto_on_slot_switch";
+    private static final String KEY_AF_TARGET_PACKAGES = "fusion_af_target_packages";
+
+    public static final class AfAppItem {
+        public final String packageName;
+        public final String appLabel;
+        public final boolean selected;
+
+        public AfAppItem(@NonNull String packageName, @NonNull String appLabel, boolean selected) {
+            this.packageName = packageName;
+            this.appLabel = appLabel;
+            this.selected = selected;
+        }
+    }
+
     private FusionAndroidFakerHelper() {}
+
+    public static boolean isAutoRandomOnSlotSwitch(@NonNull Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return prefs.getBoolean(KEY_AUTO_RANDOM_ON_SLOT, false);
+    }
+
+    public static void setAutoRandomOnSlotSwitch(@NonNull Context context, boolean enabled) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putBoolean(KEY_AUTO_RANDOM_ON_SLOT, enabled).apply();
+    }
+
+    @NonNull
+    public static Set<String> getTargetPackages(@NonNull Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        Set<String> stored = prefs.getStringSet(KEY_AF_TARGET_PACKAGES, null);
+        return stored != null ? new LinkedHashSet<>(stored) : new LinkedHashSet<>();
+    }
+
+    public static void setTargetPackages(@NonNull Context context, @NonNull Set<String> packages) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putStringSet(KEY_AF_TARGET_PACKAGES, new LinkedHashSet<>(packages)).apply();
+    }
+
+    @NonNull
+    public static List<AfAppItem> listSelectableApps(@NonNull Context context) {
+        Set<String> selected = getTargetPackages(context);
+        PackageManager pm = context.getPackageManager();
+        List<ApplicationInfo> installed = pm.getInstalledApplications(0);
+        List<AfAppItem> list = new ArrayList<>();
+        String selfPkg = context.getPackageName();
+        for (ApplicationInfo ai : installed) {
+            if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
+            if (ai.packageName.equals(selfPkg) || ai.packageName.equals(FAKER_PKG)) continue;
+            CharSequence lbl = pm.getApplicationLabel(ai);
+            String label = lbl != null ? lbl.toString() : ai.packageName;
+            list.add(new AfAppItem(ai.packageName, label, selected.contains(ai.packageName)));
+        }
+        Collections.sort(list, (a, b) -> {
+            if (a.selected != b.selected) return a.selected ? -1 : 1;
+            return a.appLabel.compareToIgnoreCase(b.appLabel);
+        });
+        return list;
+    }
+
+    @Nullable
+    public static String randomizeForSlotSwitch(@NonNull Context appCtx) {
+        if (!isAutoRandomOnSlotSwitch(appCtx) || !isFakerInstalled(appCtx)) {
+            return null;
+        }
+        try {
+            return performRandomize(appCtx);
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
     public static boolean isRandomFakerKey(@Nullable String key) {
         if (key == null) return false;
@@ -78,7 +156,7 @@ public final class FusionAndroidFakerHelper {
             return;
         }
         if (!BUSY.compareAndSet(false, true)) {
-            FusionToast.show(activity, "🎲 Sedang memproses Random Faker...");
+            FusionToast.show(activity, "Sedang memproses Random Faker...");
             return;
         }
 
@@ -249,8 +327,23 @@ public final class FusionAndroidFakerHelper {
             tmpXml.delete();
         }
 
+        Set<String> targets = getTargetPackages(appCtx);
+        if (!targets.isEmpty()) {
+            StringBuilder stopCmd = new StringBuilder();
+            for (String pkg : targets) {
+                if (pkg != null && !pkg.trim().isEmpty()) {
+                    stopCmd.append("am force-stop ").append(shellQuote(pkg.trim())).append("; ");
+                }
+            }
+            if (stopCmd.length() > 0) {
+                try {
+                    runSuCapture(stopCmd.toString());
+                } catch (Exception ignored) {}
+            }
+        }
+
         String ccPart = !summaryCountry.isEmpty() ? (" · " + summaryCountry) : "";
-        return "🎲 Faker: " + summaryBrand + " " + summaryModel + " (A" + summaryOs + ")" + ccPart;
+        return "Faker: " + summaryBrand + " " + summaryModel + " (A" + summaryOs + ")" + ccPart;
     }
 
     @NonNull

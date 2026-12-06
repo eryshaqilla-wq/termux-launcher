@@ -233,7 +233,7 @@ public final class ExtraKeyActionPicker {
             }));
         }
         if (needle.isEmpty() || matches("ip", needle) || matches("public ip", needle) || matches("external", needle) || matches("eksternal", needle)) {
-            results.addView(entry("🌐 IP Eksternal", "Tampilkan kode negara & IP publik (mis. ID 103.x.x.x); ketuk untuk refresh & salin", () -> {
+            results.addView(entry("IP Eksternal", "Tampilkan kode negara & IP publik (mis. ID 103.x.x.x); ketuk untuk refresh & salin", () -> {
                 ExtraKeysLayoutModel.Key ipKey = new ExtraKeysLayoutModel.Key(
                     com.termux.app.FusionPublicIpHelper.ACTION_PUBLIC_IP, false, null, null);
                 pick.onPicked(ipKey);
@@ -241,13 +241,13 @@ public final class ExtraKeyActionPicker {
         }
         if (needle.isEmpty() || matches("faker", needle) || matches("random", needle) || matches("spoof", needle) || matches("imei", needle)) {
             if (com.termux.app.FusionAndroidFakerHelper.isFakerInstalled(context)) {
-                results.addView(entry("🎲 Random Faker", "Acak profil HP & ID Android Faker dari DB bawaan tanpa buka app", () -> {
+                results.addView(entry("Random Faker", "Acak profil HP & ID Android Faker dari DB bawaan tanpa buka app", () -> {
                     ExtraKeysLayoutModel.Key fakerKey = new ExtraKeysLayoutModel.Key(
-                        com.termux.app.FusionAndroidFakerHelper.ACTION_RANDOM_FAKER, false, "🎲 Faker", null);
+                        com.termux.app.FusionAndroidFakerHelper.ACTION_RANDOM_FAKER, false, "Faker", null);
                     pick.onPicked(fakerKey);
                 }));
             } else {
-                results.addView(disabledEntry("🎲 Random Faker", "Acak profil HP & ID Android Faker tanpa buka app", "Belum terpasang"));
+                results.addView(disabledEntry("Random Faker", "Acak profil HP & ID Android Faker tanpa buka app", "Belum terpasang"));
             }
         }
 
